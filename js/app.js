@@ -8,17 +8,21 @@
     get(k, d) { try { const v = localStorage.getItem('murmur.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('murmur.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'generous', lv: 'chop', rv: 'kick', fx: true, style: 'jungle' }, store.get('set', {}));
+  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'generous', lv: 'chop', rv: 'kick', fx: true, style: 'jungle', keys: 'dx', prog: 'rotation', bass: 'sub808' }, store.get('set', {}));
   // Dec 2026: thumbs default to the break snare and the floor thump. Move older saved settings over once.
   if (!set.v2) { set.lv = 'chop'; set.rv = 'kick'; set.v2 = true; }
   if (!set.v3) { set.win = 'generous'; set.v3 = true; } // Dec 2026: a wider default timing window
   try { localStorage.setItem('murmur.set', JSON.stringify(set)); } catch (e) {}
-  Snd.style = set.style;
+  if (!Snd.keyNames[set.keys]) set.keys = 'dx';
+  if (!Snd.progNames[set.prog] || !set.v4) { set.prog = 'rotation'; set.v4 = true; }
+  if (!set.v5) { set.bass = 'sub808'; set.keys = 'dx'; set.v5 = true; } // Will's pick: 808 sub with FM piano
+  if (!Snd.bassNames[set.bass]) set.bass = 'sub808';
+  Snd.style = set.style; Snd.keys = set.keys; Snd.prog = set.prog; Snd.bass = set.bass;
   const saveSet = () => store.set('set', set);
   const done = new Set(store.get('done', []));
   const best = store.get('best', {});
   const bench = Object.assign({ mode: 'against', a: 5, b: 4, g: [2, 2, 3], ev: 1, band: false }, store.get('bench', {}));
-  const WIN = { tight: 0.08, fair: 0.12, generous: 0.18 };
+  const WIN = { tight: 0.09, fair: 0.15, generous: 0.24 };
   const pad2 = i => String(i).padStart(2, '0');
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const lat = () => Snd.latency() + set.delay / 1000;
@@ -77,7 +81,7 @@
         prep(p);
         const sd = p.sd * paceMul(), base = WIN[set.win] || 0.11;
         const cy = { c: E.c, p, sd, start: E.nextT, end: E.nextT + p.steps * sd, n: p.n, hit: 0, stray: 0, taps: 0,
-          win: p.gap.map(g => Math.min(base, g * sd * 0.45)) };
+          win: p.gap.map(g => Math.min(base, g * sd * 0.5)) };
         cy.scoring = m.scoring ? m.scoring(cy) : true;
         E.cycles.set(E.c, cy); E.cy = cy;
         if (m.onCycle) m.onCycle(cy);
@@ -93,7 +97,8 @@
           E.tg[l].push({ t, c: cy.c, i, hit: false, miss: false });
         }
       }
-      if (set.ticks && m.ticks !== false) Snd.play('tick', t, i === 0 ? 1 : 0.45, E.bus);
+      // Drum patterns skip the tick: its click on the beat sat right beside your snare's crack and sounded like a second hit.
+      if (set.ticks && m.ticks !== false && !p.kit) Snd.play('tick', t, i === 0 ? 1 : 0.45, E.bus);
       if (m.onStep) m.onStep(cy, i, t);
       E.step++; E.nextT += cy.sd;
       if (E.step >= p.steps) { E.step = 0; E.c++; }
@@ -440,6 +445,11 @@
       const nx = this.seq[cy.c + 1], pv = this.seq[cy.c - 1];
       cy.build = nx != null && nx !== cy.si && this.tr.sections[nx].band.length > 0;
       cy.drop = cy.c > 0 && pv !== cy.si && this.tr.sections[cy.si].band.length > 0;
+      // A long rise over the last few cycles of a section (up to four, at most half the section), into a big breakthrough.
+      let rem = 0; while (this.seq[cy.c + rem + 1] === cy.si) rem++;
+      const after = this.seq[cy.c + rem + 1], span = Math.min(4, Math.floor(this.tr.sections[cy.si].cycles / 2));
+      if (after != null && this.tr.sections[after].band.length > 0 && span >= 2 && rem < span) { cy.rise0 = (span - 1 - rem) / span; cy.rise1 = (span - rem) / span; }
+      if (cy.drop) { const ps = this.tr.sections[pv]; cy.big = !!ps && Math.floor(ps.cycles / 2) >= 2 && ps.band.length > 0; }
       // The band heats up with your combo: more hats, a brighter filter, harder drums.
       cy.heat = Math.min(1, this.combo / 24);
     },
@@ -449,7 +459,7 @@
       this.reset(); if (run()) ui.status('Get ready. Drops incoming.'); this.ui();
     },
     onHit(cy, l, bd) {
-      const pf = Math.abs(bd) <= 0.06; if (pf) this.perf++; else this.good++;
+      const pf = Math.abs(bd) <= 0.075; if (pf) this.perf++; else this.good++;
       this.combo++; this.max = Math.max(this.max, this.combo);
       this.score += (pf ? 100 : 60) * (1 + Math.min(3, Math.floor(this.combo / 10)));
       this.trust = Math.min(100, this.trust + 3); ui.centre(null, null, pf ? 'Perfect' : 'Good'); this.ui();
@@ -688,6 +698,9 @@
     $('#oLv').innerHTML = seg(Snd.left, set.lv); $('#oRv').innerHTML = seg(Snd.right, set.rv);
     $$('#oWin button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === set.win));
     $$('#oStyle button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === set.style));
+    $('#oProg').innerHTML = Object.keys(Snd.progNames).map(k => '<button data-p="' + k + '" aria-pressed="' + (set.prog === k) + '">' + esc(Snd.progNames[k]) + '</button>').join('');
+    $('#oBass').innerHTML = Object.keys(Snd.bassNames).map(k => '<button data-b="' + k + '" aria-pressed="' + (set.bass === k) + '">' + esc(Snd.bassNames[k]) + '</button>').join('');
+    $('#oKeys').innerHTML = Object.keys(Snd.keyNames).map(k => '<button data-k="' + k + '" aria-pressed="' + (set.keys === k) + '">' + esc(Snd.keyNames[k]) + '</button>').join('');
     $('#oFx').checked = set.fx; $('#oTick').checked = set.ticks; $('#oBuzz').checked = set.buzz; $('#oDelay').value = set.delay; $('#oDv').textContent = set.delay + ' ms';
   }
   function pickVoice(side, e) {
@@ -698,6 +711,12 @@
   $('#oLv').onclick = e => pickVoice('lv', e);
   $('#oRv').onclick = e => pickVoice('rv', e);
   $('#oWin').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.win = b.dataset.w; saveSet(); renderTune(); };
+  $('#oProg').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.prog = Snd.prog = b.dataset.p; saveSet(); renderTune(); };
+  $('#oBass').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.bass = Snd.bass = b.dataset.b; saveSet(); renderTune(); };
+  $('#oKeys').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; set.keys = Snd.keys = b.dataset.k; saveSet(); renderTune();
+    const ac = Snd.init(); if (ac) [146.83, 174.61, 220, 261.63].forEach(f => Snd.key(set.keys, ac.currentTime + 0.02, 0.12, null, f, 0.6));
+  };
   $('#oStyle').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.style = Snd.style = b.dataset.s; saveSet(); renderTune(); };
   $('#oTick').onchange = e => { set.ticks = e.target.checked; saveSet(); };
   $('#oFx').onchange = e => { set.fx = e.target.checked; saveSet(); store.set('glassSlow', false); effects(); };

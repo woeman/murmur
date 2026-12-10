@@ -1,0 +1,676 @@
+/* Murmur: engine, modes and screens. */
+(function () {
+  'use strict';
+  const Snd = DT.sound, D = DT.data, U = DT.u, prep = U.prep, range = U.range;
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const app = $('#app');
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('murmur.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('murmur.' + k, JSON.stringify(v)); } catch (e) {} }
+  };
+  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'fair', lv: 'drip', rv: 'fridge' }, store.get('set', {}));
+  const saveSet = () => store.set('set', set);
+  const done = new Set(store.get('done', []));
+  const best = store.get('best', {});
+  const bench = Object.assign({ mode: 'against', a: 5, b: 4, g: [2, 2, 3], ev: 1, band: false }, store.get('bench', {}));
+  const WIN = { tight: 0.07, fair: 0.11, generous: 0.16 };
+  const pad2 = i => String(i).padStart(2, '0');
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const lat = () => Snd.latency() + set.delay / 1000;
+  const fbText = bd => { const ms = Math.round(bd * 1000); return Math.abs(ms) <= 20 ? 'locked' : ms < 0 ? -ms + ' ms early' : ms + ' ms late'; };
+
+  /* ---------- screen helpers ---------- */
+  const ui = {
+    status(t) { $('#status').textContent = t; },
+    log(a, b, lines, math, grid) {
+      $('#lt1').textContent = a; $('#lt2').textContent = b; $('#ll').textContent = lines || '';
+      $('#lm').textContent = math || ''; $('#lm').hidden = !math;
+      const gd = $('#grid');
+      if (grid && grid.length) { gd.hidden = false; gd.children[0].textContent = grid[0] || ''; gd.children[1].textContent = grid[1] || ''; } else gd.hidden = true;
+    },
+    centre(r, p, f) { if (r != null) $('#ratio').textContent = r; if (p != null) $('#pips').innerHTML = p; if (f != null) $('#fb').textContent = f; },
+    pips(n, k) { return range(n).map(j => '<i class="' + (j < k ? 'on' : '') + '"></i>').join(''); },
+    glow(x) { $('#glow').style.opacity = (0.06 + 0.94 * Math.max(0, Math.min(1, x))).toFixed(3); },
+    noise(x) { $('#noise').style.width = Math.max(0, Math.min(1, x)) * 100 + '%'; },
+    go(label, on) { const b = $('#go'); b.textContent = label; b.classList.toggle('on', !!on); },
+    ctx(label) { const b = $('#mMenu'); b.hidden = !label; b.textContent = label || ''; },
+    padNames() { $('#padLs').textContent = Snd.names[set.lv] + ' · F'; $('#padRs').textContent = Snd.names[set.rv] + ' · J'; },
+    pace() { $('#paceV').textContent = 'Pace ' + set.pace + '%'; }
+  };
+  function gridOf(p) {
+    if (p.steps > 16) return null; prep(p);
+    const row = (name, s) => name + ' ' + range(p.steps).map(i => (s.has(i) ? 'x' : '·')).join(' ');
+    return [p.L.length ? row('drip', p.Ls) : '', p.R.length ? row('hum ', p.Rs) : ''];
+  }
+  function flash(l) { const el = l ? $('#padR') : $('#padL'); el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 90); }
+
+  /* ---------- engine: one transport shared by every mode ---------- */
+  let M = null;
+  const E = { on: false, c: 0, step: 0, nextT: 0, cy: null, cycles: new Map(), tg: [[], []], fx: [], timer: 0, ending: false, endT: 0, to: [], bus: null };
+  const paceMul = () => (100 / set.pace) * ((M && M.slow) || 1);
+  function run() {
+    const ac = Snd.init();
+    if (!ac) { ui.status('Sound is not available in this browser.'); return false; }
+    halt();
+    E.c = 0; E.step = 0; E.cy = null; E.cycles.clear(); E.tg = [[], []]; E.fx = []; E.ending = false;
+    E.nextT = ac.currentTime + (M.lead || 0.3); E.bus = Snd.newBus(); E.on = true;
+    E.timer = setInterval(sched, 25); sched();
+    return true;
+  }
+  function halt() {
+    if (E.on) { E.on = false; clearInterval(E.timer); Snd.killBus(); }
+    E.to.forEach(clearTimeout); E.to = [];
+  }
+  function later(fn, t) { const ac = Snd.ctx(); E.to.push(setTimeout(fn, Math.max(0, (t - ac.currentTime + lat()) * 1000))); }
+  function sched() {
+    if (!E.on) return;
+    const ac = Snd.ctx(), m = M, ahead = ac.currentTime + (m.ahead || 0.12);
+    while (E.on && !E.ending && E.nextT < ahead) {
+      if (E.step === 0) {
+        const p = m.pattern(E.c);
+        if (!p) { E.ending = true; E.endT = E.nextT; break; }
+        prep(p);
+        const sd = p.sd * paceMul(), base = WIN[set.win] || 0.11;
+        const cy = { c: E.c, p, sd, start: E.nextT, end: E.nextT + p.steps * sd, n: p.n, hit: 0, stray: 0, taps: 0,
+          win: p.gap.map(g => Math.min(base, g * sd * 0.45)) };
+        cy.scoring = m.scoring ? m.scoring(cy) : true;
+        E.cycles.set(E.c, cy); E.cy = cy;
+        if (m.onCycle) m.onCycle(cy);
+        if (set.buzz && m.buzz !== false && navigator.vibrate) {
+          E.to.push(setTimeout(() => { try { navigator.vibrate(25); } catch (e) {} }, Math.max(0, (E.nextT - ac.currentTime) * 1000)));
+        }
+      }
+      const cy = E.cy, p = cy.p, i = E.step, t = E.nextT;
+      for (const l of [0, 1]) {
+        if ((l ? p.Rs : p.Ls).has(i)) {
+          const gv = m.guide ? m.guide(cy, l, i) : 1;
+          if (gv > 0) Snd.guide(l, t, gv, E.bus);
+          E.tg[l].push({ t, c: cy.c, i, hit: false, miss: false });
+        }
+      }
+      if (set.ticks && m.ticks !== false) Snd.play('tick', t, i === 0 ? 1 : 0.45, E.bus);
+      if (m.onStep) m.onStep(cy, i, t);
+      E.step++; E.nextT += cy.sd;
+      if (E.step >= p.steps) { E.step = 0; E.c++; }
+    }
+  }
+  function cycleAt(tt) {
+    let f = null;
+    for (const cy of E.cycles.values()) { if (tt >= cy.start && tt < cy.end) return cy; if (cy.start <= tt) f = cy; }
+    return f;
+  }
+  function tap(l) {
+    const ac = Snd.init(); if (!ac || !M) return;
+    if (l === 1 && M.rightOff && M.rightOff()) return;
+    flash(l);
+    Snd.pad(l ? set.rv : set.lv, ac.currentTime, 0.9, E.cy ? E.cy.c : 0);
+    if (!E.on || (M.tappable && !M.tappable())) return;
+    const tt = ac.currentTime - lat(), now = performance.now();
+    let hitT = null, bd = 9;
+    for (const x of E.tg[l]) { if (x.hit || x.miss) continue; const d = tt - x.t; if (Math.abs(d) < Math.abs(bd)) { bd = d; hitT = x; } }
+    const cy = hitT ? E.cycles.get(hitT.c) : null;
+    if (hitT && cy && Math.abs(bd) <= cy.win[l]) {
+      hitT.hit = true; cy.hit++; cy.taps++;
+      E.fx.push({ k: Math.abs(bd) < 0.04 ? 'tight' : 'hit', l, i: hitT.i, t0: now });
+      if (M.onHit) M.onHit(cy, l, bd);
+    } else {
+      const c2 = cycleAt(tt);
+      E.fx.push({ k: 'stray', l, fr: c2 ? (((tt - c2.start) / (c2.end - c2.start)) % 1 + 1) % 1 : 0, t0: now });
+      if (c2) { c2.stray++; c2.taps++; }
+      if (M.onStray) M.onStray(c2, l);
+    }
+  }
+
+  /* ---------- drawing ---------- */
+  const COL = [[232, 163, 61], [233, 223, 199]], RED = [207, 74, 62];
+  const rgba = (c, a) => 'rgba(' + c.join(',') + ',' + Math.max(0, a).toFixed(3) + ')';
+  function fit(c) {
+    const r = c.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(r.width * d), h = Math.round(r.height * d);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return { w: r.width, h: r.height, d };
+  }
+  function drawDial(x, w, h, d, p, fr, cd, o) {
+    o = o || {};
+    x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h);
+    if (!p || w < 10) return; prep(p);
+    const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 14, both = p.R.length > 0, rad = [R * 0.84, R * 0.58], dr = p.steps > 30 ? 4.5 : 6, TAU = Math.PI * 2;
+    const pt = (f, r) => [cx + Math.cos(-Math.PI / 2 + f * TAU) * r, cy + Math.sin(-Math.PI / 2 + f * TAU) * r];
+    const cur = fr >= 0 ? Math.floor(fr * p.steps + 1e-6) : -1;
+    for (let i = 0; i < p.steps; i++) {
+      const [a, b] = pt(i / p.steps, R);
+      x.fillStyle = i === cur ? rgba(COL[1], 0.9) : rgba(COL[1], 0.2);
+      x.beginPath(); x.arc(a, b, p.steps > 32 ? 1.4 : 2, 0, 7); x.fill();
+    }
+    x.lineWidth = 1;
+    for (let l = 0; l < (both ? 2 : 1); l++) { x.strokeStyle = rgba(COL[1], 0.07); x.beginPath(); x.arc(cx, cy, rad[l], 0, 7); x.stroke(); }
+    if (!o.hide) {
+      [p.L, p.R].forEach((list, l) => {
+        if (list.length < 2) return;
+        x.strokeStyle = rgba(COL[l], l ? 0.3 : 0.38); x.lineWidth = 1.2; x.beginPath();
+        list.forEach((s, k) => { const [a, b] = pt(s / p.steps, rad[l]); if (k) x.lineTo(a, b); else x.moveTo(a, b); });
+        x.closePath(); x.stroke();
+      });
+    }
+    if (fr >= 0) {
+      const [a, b] = pt(fr, 40), [c2, d2] = pt(fr, R + 8);
+      x.strokeStyle = rgba(COL[1], 0.5); x.lineWidth = 1.25; x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d2); x.stroke();
+    }
+    if (!o.hide) {
+      [p.L, p.R].forEach((list, l) => list.forEach(s => {
+        const [a, b] = pt(s / p.steps, rad[l]);
+        const since = fr < 0 ? 9 : ((fr - s / p.steps + 1) % 1) * cd, lit = since < 0.15;
+        if (lit) { x.fillStyle = rgba(COL[l], 0.18 * (1 - since / 0.15)); x.beginPath(); x.arc(a, b, dr * 2.6, 0, 7); x.fill(); }
+        x.fillStyle = lit ? rgba(COL[l], 1) : '#0d0a07'; x.strokeStyle = rgba(COL[l], 0.85); x.lineWidth = 1.5;
+        x.beginPath(); x.arc(a, b, dr, 0, 7); x.fill(); x.stroke();
+      }));
+    }
+    if (o.fx) {
+      for (const f of o.fx) {
+        const k = (o.now - f.t0) / 600; if (k > 1) continue;
+        const r = rad[f.l] || rad[0];
+        if (f.k === 'stray') { const [a, b] = pt(f.fr, r); x.fillStyle = rgba(o.soft ? COL[1] : RED, (1 - k) * (o.soft ? 0.5 : 1)); x.beginPath(); x.arc(a, b, 3.5, 0, 7); x.fill(); continue; }
+        if (f.i == null || f.i >= p.steps) continue;
+        const [a, b] = pt(f.i / p.steps, r);
+        x.lineWidth = f.k === 'tight' ? 2 : 1.4;
+        x.strokeStyle = f.k === 'miss' ? rgba(RED, 1 - k) : rgba(COL[f.l], 1 - k);
+        x.beginPath(); x.arc(a, b, dr + 3 + k * (f.k === 'miss' ? 6 : 16), 0, 7); x.stroke();
+      }
+    }
+  }
+  function dropPath(x, cx, y, r) {
+    x.beginPath(); x.moveTo(cx, y - r * 1.9);
+    x.bezierCurveTo(cx + r * 0.9, y - r * 0.9, cx + r, y - r * 0.2, cx + r, y);
+    x.arc(cx, y, r, 0, Math.PI);
+    x.bezierCurveTo(cx - r, y - r * 0.2, cx - r * 0.9, y - r * 0.9, cx, y - r * 1.9);
+    x.closePath();
+  }
+  function drawLanes(x, w, h, d, tt, now) {
+    x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h);
+    const lead = 1.7, gap = 10, lw = (w - gap) / 2, hitY = h - 16, top = 6, span = hitY - top;
+    for (let l = 0; l < 2; l++) {
+      const x0 = l ? lw + gap : 0, cxL = x0 + lw / 2;
+      const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, rgba(COL[l], 0)); gr.addColorStop(1, rgba(COL[l], 0.07));
+      x.fillStyle = gr; x.fillRect(x0, 0, lw, h);
+      x.strokeStyle = rgba(COL[l], 0.55); x.lineWidth = 2; x.beginPath(); x.moveTo(x0 + 8, hitY); x.lineTo(x0 + lw - 8, hitY); x.stroke();
+      x.strokeStyle = rgba(COL[l], 0.25); x.lineWidth = 1; x.beginPath(); x.arc(cxL, hitY, 13, 0, 7); x.stroke();
+    }
+    const yOf = dt => hitY - (dt / lead) * span;
+    if (tt == null) {
+      const p = M.preview(); prep(p);
+      [p.L, p.R].forEach((list, l) => list.forEach(s => drawNote(x, l, l ? lw + gap + lw / 2 : lw / 2, hitY - (0.18 + (0.75 * s) / p.steps) * span, 1, lw)));
+      return;
+    }
+    x.strokeStyle = rgba(COL[1], 0.08); x.lineWidth = 1;
+    for (const cy of E.cycles.values()) { const y = yOf(cy.start - tt); if (y > top && y < hitY) { x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); } }
+    for (let l = 0; l < 2; l++) {
+      const cxL = l ? lw + gap + lw / 2 : lw / 2;
+      for (const n of E.tg[l]) {
+        const dt = n.t - tt; if (n.hit || dt > lead || dt < -0.35) continue;
+        drawNote(x, l, cxL, yOf(dt), n.miss ? 0.35 : 1, lw, n.miss);
+      }
+    }
+    for (const f of E.fx) {
+      const k = (now - f.t0) / 500; if (k > 1) continue;
+      const cxL = f.l ? lw + gap + lw / 2 : lw / 2;
+      if (f.k === 'stray') { x.fillStyle = rgba(RED, 1 - k); x.beginPath(); x.arc(cxL + (f.l ? -1 : 1) * 22, hitY, 3, 0, 7); x.fill(); continue; }
+      x.strokeStyle = f.k === 'miss' ? rgba(RED, 1 - k) : rgba(COL[f.l], 1 - k); x.lineWidth = f.k === 'tight' ? 2.5 : 1.5;
+      x.beginPath(); x.arc(cxL, hitY, 14 + k * 26, 0, 7); x.stroke();
+      if (f.k === 'tight') { x.beginPath(); x.arc(cxL, hitY, 8 + k * 14, 0, 7); x.stroke(); }
+    }
+  }
+  function drawNote(x, l, cxL, y, a, lw, missed) {
+    const c = missed ? RED : COL[l];
+    x.fillStyle = rgba(c, 0.16 * a); x.beginPath(); x.arc(cxL, y - (l ? 0 : 4), 20, 0, 7); x.fill();
+    x.fillStyle = rgba(c, a); x.strokeStyle = rgba(c, a);
+    if (!l) { dropPath(x, cxL, y, 9); x.fill(); }
+    else { const bw = Math.min(70, lw * 0.42); x.beginPath(); x.moveTo(cxL - bw / 2 + 5, y - 5); x.arcTo(cxL + bw / 2, y - 5, cxL + bw / 2, y + 5, 5); x.arcTo(cxL + bw / 2, y + 5, cxL - bw / 2, y + 5, 5); x.arcTo(cxL - bw / 2, y + 5, cxL - bw / 2, y - 5, 5); x.arcTo(cxL - bw / 2, y - 5, cxL + bw / 2, y - 5, 5); x.closePath(); x.lineWidth = 2; x.stroke(); }
+  }
+
+  /* ---------- modes ---------- */
+  const Logs = {
+    id: 'logs', title: 'Logs', ctxLabel: 'All logs',
+    enter() { this.load(Math.min(D.LOGS.length - 1, store.get('cur', 0))); },
+    load(i) {
+      halt(); this.unhush(); this.i = i; const r = D.LOGS[i]; this.r = r; this.p = prep(r.p);
+      this.streak = 0; this.noise = 0; this.need = this.needFor();
+      ui.log('Log ' + pad2(i + 1), r.t, r.lines, r.math, gridOf(this.p)); ui.centre(this.p.q, '', '');
+      ui.status('Press Begin. Listen first, then copy it.'); store.set('cur', i); this.ui();
+    },
+    needFor() { return this.p.steps * this.p.sd * paceMul() > 4 ? 2 : 3; },
+    rightOff() { return !this.p.R.length; },
+    preview() { return this.p; },
+    pattern() { return this.p; },
+    scoring(cy) { return cy.c >= this.listen; },
+    guide(cy) {
+      if (cy.c < this.listen) return 1;
+      let s = this.streak; const pv = E.cycles.get(cy.c - 1);
+      if (pv && pv.scoring && pv.hit === pv.n && !pv.stray) s++;
+      return s >= this.need - 1 ? 0 : 1;
+    },
+    go() {
+      if (E.on) { halt(); this.ui(); ui.status('Stopped.'); return; }
+      this.unhush(); this.need = this.needFor();
+      this.listen = this.p.steps * this.p.sd * paceMul() < 2.5 ? 2 : 1; this.streak = 0; this.noise = 0;
+      if (run()) ui.status('Listen' + (this.listen > 1 ? ' for two cycles' : '') + ', then join in.');
+      this.ui();
+    },
+    judge(cy) {
+      if (!cy.scoring) { if (cy.c === this.listen - 1) ui.status(this.p.R.length ? 'Join in. Left thumb drip, right thumb hum.' : 'Join in with your left thumb.'); return; }
+      const miss = cy.n - cy.hit, clean = !miss && !cy.stray;
+      this.streak = clean ? this.streak + 1 : 0;
+      if (this.streak >= this.need) { this.finish(); return; }
+      const why = (miss ? 'Missed ' + miss : 'Every beat caught') + (cy.stray ? ', ' + cy.stray + ' stray tap' + (cy.stray > 1 ? 's' : '') : '');
+      ui.status(clean ? (this.streak >= this.need - 1 ? 'Clean. The house goes quiet. Keep it alive.' : 'Clean cycle. ' + this.streak + ' of ' + this.need + '.') : why + '. The house plays again.');
+      this.ui();
+    },
+    onHit(cy, l, bd) { if (cy.scoring) ui.centre(null, null, fbText(bd)); },
+    onStray(cy) { if (cy && cy.scoring) { this.noise++; if (this.noise >= 5) this.hush(); } },
+    frame(dt) { this.noise = Math.max(0, this.noise - dt * 1.1); ui.noise(this.noise / 5); },
+    hush() {
+      halt(); this.quiet = true; this.streak = 0; this.noise = 0; app.classList.add('hush');
+      ui.status("Too much noise. They've gone quiet."); this.ui();
+      this.qt = setTimeout(() => { this.quiet = false; app.classList.remove('hush'); this.go(); ui.status('They are back. Listen, then join in gently.'); }, 3800);
+    },
+    unhush() { clearTimeout(this.qt); this.quiet = false; app.classList.remove('hush'); },
+    finish() {
+      halt(); done.add(this.i); store.set('done', [...done]); this.streak = this.need; this.ui(); ui.status('Transcribed.');
+      const last = this.i >= D.LOGS.length - 1;
+      results({ art: 'logs/log-' + pad2(this.i + 1), title: 'Log ' + pad2(this.i + 1) + ' transcribed', text: this.r.out,
+        stats: [[done.size + ' / ' + D.LOGS.length, 'logs transcribed']],
+        a: { label: 'Again', fn: () => this.go() },
+        b: last ? { label: 'Try Leak', fn: () => goScreen('leak') } : { label: 'Next log', fn: () => this.load(this.i + 1) } });
+    },
+    ui() {
+      ui.go(E.on ? 'Stop' : 'Begin', E.on); ui.centre(null, ui.pips(this.need, this.streak));
+      ui.glow(this.quiet ? 0 : !E.on && done.has(this.i) ? 1 : this.streak / this.need);
+      $('#padR').disabled = !this.p.R.length;
+    },
+    menu() { renderLogs(); openSheet('#sLogs'); },
+    leave() { this.unhush(); }
+  };
+
+  const Leak = {
+    id: 'leak', title: 'Leak', ctxLabel: 'Tracks', view: 'lanes', ahead: 2.4, lead: 2.1,
+    enter() { this.load(Math.min(D.TRACKS.length - 1, store.get('track', 0))); },
+    load(k) {
+      halt(); this.k = k; const tr = D.TRACKS[k]; this.tr = tr; this.seq = [];
+      tr.sections.forEach((s, si) => { prep(s.p); for (let r = 0; r < s.cycles; r++) this.seq.push(si); });
+      const b = best['leak' + k];
+      ui.log(tr.level, tr.name, tr.desc, b ? 'Best: ' + b.grade + ', ' + b.acc + '% accuracy.' : 'Not played yet.', null);
+      this.reset(); ui.status('Drops fall onto the skirting board. Tap as each one lands.'); store.set('track', k); this.ui();
+    },
+    reset() { this.score = 0; this.combo = 0; this.max = 0; this.perf = 0; this.good = 0; this.miss = 0; this.stray = 0; this.trust = 70; this.si = -1; },
+    preview() { return this.tr.sections[0].p; },
+    pattern(c) { const si = this.seq[c]; return si == null ? null : this.tr.sections[si].p; },
+    scoring() { return true; },
+    guide() { return 0.3; },
+    onCycle(cy) {
+      cy.si = this.seq[cy.c];
+      if (cy.si !== this.si) { this.si = cy.si; const s = this.tr.sections[cy.si]; later(() => ui.status(s.say), cy.start); }
+    },
+    onStep(cy, i, t) { Snd.bandStep(this.tr.sections[cy.si].band, cy, i, t, E.bus); },
+    go() {
+      if (E.on) { halt(); ui.status('Stopped.'); this.ui(); return; }
+      this.reset(); if (run()) ui.status('Get ready. Drops incoming.'); this.ui();
+    },
+    onHit(cy, l, bd) {
+      const pf = Math.abs(bd) <= 0.045; if (pf) this.perf++; else this.good++;
+      this.combo++; this.max = Math.max(this.max, this.combo);
+      this.score += (pf ? 100 : 60) * (1 + Math.min(3, Math.floor(this.combo / 10)));
+      this.trust = Math.min(100, this.trust + 3); ui.centre(null, null, pf ? 'Perfect' : 'Good'); this.ui();
+    },
+    onMiss() { this.miss++; this.combo = 0; this.trust -= 4; ui.centre(null, null, 'Miss'); this.check(); this.ui(); },
+    onStray() { this.stray++; this.combo = 0; this.trust -= 2; this.check(); this.ui(); },
+    check() { if (this.trust <= 0 && E.on) { halt(); this.trust = 0; this.ui(); ui.status("Too many misses. They've gone quiet."); this.results(true); } },
+    onEnd() { this.ui(); this.results(false); },
+    results(failed) {
+      const all = this.perf + this.good + this.miss || 1, acc = Math.round(((this.perf + this.good * 0.7) / all) * 100);
+      const grade = failed ? 'Gone quiet' : acc >= 95 ? 'Fluent' : acc >= 85 ? 'Clear' : acc >= 70 ? 'Muffled' : 'Static';
+      const lines = { Fluent: 'Every drop read. They will be talking about this for weeks.', Clear: 'Clear enough to transcribe. A few drops lost to the carpet.', Muffled: 'They caught the gist through the wall.', Static: 'Mostly noise, but they heard you trying.' };
+      if (!failed) { const key = 'leak' + this.k, b = best[key]; if (!b || this.score > b.score) { best[key] = { score: this.score, acc, grade }; store.set('best', best); } }
+      results({ title: failed ? 'They went quiet' : this.tr.name + ': ' + grade,
+        text: failed ? 'The drops kept falling, but nobody was listening any more. Try a lower pace or a more generous timing window in Tune.' : lines[grade],
+        stats: [[this.score.toLocaleString('en'), 'score'], [acc + '%', 'accuracy'], [this.max, 'best combo'], [this.perf, 'perfect'], [this.good, 'good'], [this.miss, 'missed']],
+        a: { label: 'Tracks', fn: () => this.menu() }, b: { label: 'Play again', fn: () => this.go() } });
+    },
+    ui() {
+      ui.go(E.on ? 'Stop' : 'Begin', E.on); ui.centre(this.score.toLocaleString('en'), this.combo > 1 ? '×' + this.combo : '');
+      ui.glow(this.trust / 100); ui.noise(0); $('#padR').disabled = false;
+    },
+    menu() { renderTracks(); openSheet('#sTracks'); }
+  };
+
+  const Eaves = {
+    id: 'eaves', title: 'Eavesdrop', ctxLabel: 'New round', buzz: false, ticks: false,
+    enter() { this.round(); },
+    round() { this.qs = D.quiz(); this.k = 0; this.right = 0; this.ask(); },
+    ask() {
+      halt(); const q = this.qs[this.k]; this.q = q; prep(q.p); this.answered = false; this.cycles = 2;
+      ui.log('Question ' + (this.k + 1) + ' of ' + this.qs.length, q.prompt, q.hint, null, null);
+      ui.centre('?', this.k ? this.right + ' right so far' : '', '');
+      renderAnswers(q); ui.status('Press Listen. It plays twice, through the wall.'); this.ui();
+    },
+    hideTargets() { return !this.answered; },
+    tappable() { return false; },
+    preview() { return this.q.p; },
+    pattern(c) { return c < this.cycles ? this.q.p : null; },
+    scoring() { return false; },
+    guide() { return 1; },
+    go() {
+      if (this.answered) { halt(); if (this.k < this.qs.length - 1) { this.k++; this.ask(); } else this.results(); return; }
+      if (E.on) { halt(); this.ui(); return; }
+      Snd.init(); Snd.setWall(true); this.cycles = 2; if (run()) ui.status('Listening…'); this.ui();
+    },
+    onEnd() { this.ui(); if (!this.answered) ui.status('Choose an answer, or listen again.'); },
+    answer(j) {
+      if (this.answered || !this.q || j >= this.q.options.length) return;
+      this.answered = true; const q = this.q, ok = j === q.ans; if (ok) this.right++;
+      $$('#answers .ans').forEach((b, n) => { b.classList.toggle('ok', n === q.ans); b.classList.toggle('no', n === j && !ok); b.disabled = true; });
+      ui.centre(q.p.q, this.right + ' of ' + (this.k + 1) + ' right', '');
+      ui.status((ok ? 'Right. ' : 'Not quite: it was ' + q.options[q.ans] + '. ') + q.explain);
+      halt(); Snd.init(); Snd.setWall(false); this.cycles = 1; run(); this.ui();
+    },
+    results() {
+      halt(); const n = this.qs.length, b = store.get('eaves', 0); if (this.right > b) store.set('eaves', this.right);
+      results({ title: this.right + ' of ' + n,
+        text: this.right === n ? 'Every pattern named. You could pass for one of them.' : this.right >= n * 0.75 ? 'Sharp ears. The wall is getting thinner.' : this.right >= n / 2 ? 'Half the house makes sense now.' : 'Thick walls tonight. Try Quiet hours, then come back.',
+        stats: [[this.right + ' / ' + n, 'this round'], [Math.max(b, this.right) + ' / ' + n, 'best']],
+        a: { label: 'House', fn: () => goScreen('home') }, b: { label: 'New round', fn: () => this.round() } });
+    },
+    ui() {
+      ui.go(this.answered ? (this.k < this.qs.length - 1 ? 'Next' : 'Results') : E.on ? 'Stop' : 'Listen', E.on && !this.answered);
+      ui.glow(this.right / this.qs.length); ui.noise(0);
+    },
+    menu() { this.round(); },
+    leave() { Snd.setWall(false); }
+  };
+
+  const Quiet = {
+    id: 'quiet', title: 'Quiet hours', ctxLabel: 'Hold', slow: 1.15,
+    enter() { this.k = 0; this.hold = false; this.level = 0; this.cnt = 0; this.show(); ui.status('No score and no fail. Press Begin and join in whenever you like.'); this.ui(); },
+    show() { const d = D.DRIFT[this.k]; ui.log('Now playing', d.name, 'The house drifts to a new pattern every so often. Play along and others join you.', d.math, gridOf(prep(d.p))); ui.centre(d.p.q); },
+    preview() { return prep(D.DRIFT[this.k].p); },
+    pattern(c) {
+      if (c > 0) {
+        const cur = prep(D.DRIFT[this.k].p), cd = cur.steps * cur.sd * paceMul();
+        this.cnt++;
+        if (!this.hold && this.cnt >= Math.max(4, Math.round(18 / cd))) {
+          this.cnt = 0; this.k = (this.k + 1) % D.DRIFT.length;
+          const name = D.DRIFT[this.k].name;
+          later(() => { this.show(); ui.status('The house drifts to ' + name.toLowerCase() + '.'); }, E.nextT);
+        }
+      }
+      return prep(D.DRIFT[this.k].p);
+    },
+    scoring() { return true; },
+    guide() { return 0.45; },
+    onStep(cy, i, t) {
+      const b = []; if (this.level >= 1) b.push('chimes'); if (this.level >= 3) b.push('pipes'); if (this.level >= 5) b.push('kettle');
+      Snd.bandStep(b, cy, i, t, E.bus);
+    },
+    judge(cy) {
+      const before = this.level;
+      if (cy.n && cy.hit / cy.n >= 0.6) this.level = Math.min(6, this.level + 1);
+      else if (!cy.taps) this.level = Math.max(0, this.level - 1);
+      if (this.level > before) { const m = { 1: 'Wind chimes join you.', 3: 'The pipes join in.', 5: 'The kettle starts to sing.' }; if (m[this.level]) ui.status(m[this.level]); }
+      else if (this.level < before && this.level === 0) ui.status('Just the house again.');
+      this.ui();
+    },
+    go() {
+      if (E.on) { halt(); ui.status('Paused.'); this.ui(); return; }
+      this.cnt = 0; if (run()) ui.status('Listen, then join in whenever you like.'); this.ui();
+    },
+    ui() {
+      ui.go(E.on ? 'Pause' : 'Begin', E.on); ui.centre(null, this.level ? ui.pips(6, this.level) : '', '');
+      ui.glow(this.level / 6); ui.noise(0); ui.ctx(this.hold ? 'Drift' : 'Hold'); $('#padR').disabled = false;
+    },
+    menu() { this.hold = !this.hold; ui.status(this.hold ? 'Holding this pattern.' : 'Drifting again.'); this.ui(); }
+  };
+
+  function fromBench() {
+    const b = bench;
+    if (b.mode === 'against') {
+      const n = U.lcm(b.a, b.b), d = U.gcd(b.a, b.b), cd = Math.max(1.8, Math.max(b.a, b.b) * 0.3);
+      return { steps: n, L: U.even(b.a, n), R: U.even(b.b, n), sd: cd / n, q: b.a + ' : ' + b.b, name: b.a + ' against ' + b.b,
+        lines: 'Drip ' + b.a + ' times and hum ' + b.b + ' times in the same span.',
+        math: 'LCM(' + b.a + ', ' + b.b + ') = ' + n + '. They meet every ' + n + ' pulses.' + (d > 1 ? ' They share a factor of ' + d + ', so it is really ' + b.a / d + ' against ' + b.b / d + ', ' + d + ' times over.' : '') };
+    }
+    const n = U.sum(b.g), s = U.starts(b.g), w = U.ways(n);
+    return { steps: n, L: b.ev ? range(n) : s, R: b.ev ? s : [0], sd: 0.19, q: n + '/8', name: n + '/8, cut ' + (b.g.length > 6 ? 'into ' + b.g.length + ' groups' : b.g.join('+')),
+      lines: b.ev ? 'Left: every pulse. Right: where each group starts.' : 'Left: where each group starts. Right: beat one.',
+      math: n + ' = ' + b.g.join(' + ') + '. ' + w.toLocaleString('en') + ' way' + (w === 1 ? '' : 's') + ' to cut ' + n + ' into twos and threes.' };
+  }
+  const Bench = {
+    id: 'bench', title: 'Workbench', ctxLabel: 'Edit',
+    enter() { this.load(); },
+    load() { halt(); this.p = prep(fromBench()); this.streak = 0; ui.log('Workbench', this.p.name, this.p.lines, this.p.math, gridOf(this.p)); ui.centre(this.p.q, '', ''); ui.status('Press Begin, or Edit to build something new.'); this.ui(); },
+    preview() { return this.p; },
+    pattern() { return this.p; },
+    scoring() { return true; },
+    guide() { return 1; },
+    rightOff() { return !this.p.R.length; },
+    onStep(cy, i, t) { if (bench.band) Snd.bandStep(['pipes', 'chimes', 'kettle'], cy, i, t, E.bus); },
+    judge(cy) {
+      const miss = cy.n - cy.hit, clean = !miss && !cy.stray; this.streak = clean ? this.streak + 1 : 0;
+      ui.status(clean ? 'Clean. Streak ' + this.streak + '.' : (miss ? 'Missed ' + miss : 'Every beat caught') + (cy.stray ? ', ' + cy.stray + ' stray' : '') + '. Streak reset.');
+      this.ui();
+    },
+    onHit(cy, l, bd) { ui.centre(null, null, fbText(bd)); },
+    go() { if (E.on) { halt(); ui.status('Stopped.'); this.ui(); return; } this.streak = 0; if (run()) ui.status('Playing. Join in when ready.'); this.ui(); },
+    ui() { ui.go(E.on ? 'Stop' : 'Begin', E.on); ui.centre(null, this.streak ? 'streak ' + this.streak : ''); ui.glow(Math.min(1, this.streak / 6)); ui.noise(0); $('#padR').disabled = !this.p.R.length; },
+    menu() { renderBench(); openSheet('#sBench'); }
+  };
+
+  /* ---------- screens and sheets ---------- */
+  const MODES = { logs: Logs, leak: Leak, eaves: Eaves, quiet: Quiet, bench: Bench };
+  const HASH = { logs: 'logs', leak: 'leak', eaves: 'eavesdrop', quiet: 'quiet', bench: 'workbench', info: 'how-to-play' };
+  let screenName = 'home';
+  function goScreen(name, fromHash) {
+    halt(); closeSheets(); if (M && M.leave) M.leave();
+    $$('.screen').forEach(s => (s.hidden = true));
+    screenName = name;
+    if (MODES[name]) {
+      M = MODES[name]; $('#play').hidden = false; app.className = 'm-' + name;
+      $('#mTitle').textContent = M.title; ui.ctx(M.ctxLabel);
+      $('#pads').hidden = name === 'eaves'; $('#answers').hidden = name !== 'eaves';
+      ui.noise(0); ui.padNames(); ui.pace(); $('#fb').textContent = ''; M.enter();
+    } else {
+      M = null; app.className = ''; const s = name === 'info' ? '#info' : '#home'; $(s).hidden = false; $(s).scrollTop = 0;
+      if (name !== 'info') { screenName = 'home'; renderHome(); }
+    }
+    if (!fromHash) { const h = HASH[name] || ''; if (location.hash.slice(1) !== h) { skipHash = true; location.hash = h; } }
+  }
+  let skipHash = false;
+  function fromHashName() { const h = location.hash.slice(1); return Object.keys(HASH).find(k => HASH[k] === h) || 'home'; }
+  addEventListener('hashchange', () => { if (skipHash) { skipHash = false; return; } const k = fromHashName(); if (k !== screenName) goScreen(k, true); });
+
+  function openSheet(id) { $$('.sheet').forEach(s => (s.hidden = true)); $(id).hidden = false; }
+  function closeSheets() { $$('.sheet').forEach(s => (s.hidden = true)); }
+  $$('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s || e.target.closest('[data-close]')) closeSheets(); }));
+
+  function results(o) {
+    const img = $('#dArt');
+    if (o.art) { img.dataset.art = o.art; loadArt(img); } else { img.hidden = true; img.removeAttribute('src'); }
+    $('#dT').textContent = o.title; $('#dP').textContent = o.text || '';
+    $('#dS').innerHTML = (o.stats || []).map(s => '<div class="stat"><b>' + esc(s[0]) + '</b><span>' + esc(s[1]) + '</span></div>').join('');
+    const A = $('#dA'), B = $('#dB');
+    A.textContent = o.a.label; B.textContent = o.b.label;
+    A.onclick = () => { closeSheets(); o.a.fn(); }; B.onclick = () => { closeSheets(); o.b.fn(); };
+    openSheet('#sDone');
+  }
+
+  function renderHome() {
+    $('#hLogs').textContent = done.size ? done.size + ' / ' + D.LOGS.length : '';
+    const grades = Object.values(best).map(b => b.grade); const order = ['Fluent', 'Clear', 'Muffled', 'Static'];
+    const top = order.find(g => grades.includes(g)); $('#hLeak').textContent = top || '';
+    const eb = store.get('eaves', 0); $('#hEaves').textContent = eb ? eb + ' / 8' : '';
+  }
+  function renderLogs() {
+    $('#logList').innerHTML = D.LOGS.map((r, i) => '<button class="row' + (Logs.i === i ? ' cur' : '') + '" data-i="' + i + '"><span class="n">' + pad2(i + 1) + '</span><span>' + esc(r.t) + '</span><span class="q">' + esc(r.p.q) + '</span><i class="d' + (done.has(i) ? ' on' : '') + '"></i></button>').join('');
+  }
+  $('#logList').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b) return; closeSheets(); Logs.load(+b.dataset.i); });
+  function renderTracks() {
+    $('#trackList').innerHTML = D.TRACKS.map((t, k) => { const b = best['leak' + k]; return '<button class="row' + (Leak.k === k ? ' cur' : '') + '" data-k="' + k + '"><span class="n">' + esc(t.level) + '</span><span>' + esc(t.name) + '<small>' + esc(t.desc) + '</small></span><span class="q">' + (b ? esc(b.grade) : '') + '</span><i class="d' + (b ? ' on' : '') + '"></i></button>'; }).join('');
+  }
+  $('#trackList').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b) return; closeSheets(); Leak.load(+b.dataset.k); });
+  function renderAnswers(q) {
+    const box = $('#answers'); box.className = 'answers n' + q.options.length;
+    box.innerHTML = q.options.map((o, j) => '<button class="ans" data-j="' + j + '"><span>' + esc(o) + '</span><small>' + (j + 1) + '</small></button>').join('');
+  }
+  $('#answers').addEventListener('click', e => { const b = e.target.closest('.ans'); if (b) Eaves.answer(+b.dataset.j); });
+
+  function shuffleCut(n) { const out = []; let r = n; while (r > 0) { const o = [2, 3].filter(x => r - x === 0 || r - x >= 2); const x = o[Math.floor(Math.random() * o.length)]; out.push(x); r -= x; } return out; }
+  function renderBench() {
+    const b = bench;
+    $$('#bMode button').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === b.mode));
+    $('#bAgainst').hidden = b.mode !== 'against'; $('#bMeter').hidden = b.mode !== 'meter';
+    $('#bA').textContent = b.a; $('#bB').textContent = b.b;
+    $('#bG').textContent = b.g.length ? b.g.join('+') : 'Add some groups';
+    $$('#bEv button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.ev === b.ev));
+    $('#bBand').checked = !!b.band;
+    const empty = b.mode === 'meter' && !b.g.length; $('#bRead').textContent = empty ? '' : fromBench().math; $('#bLoad').disabled = empty;
+    store.set('bench', b);
+  }
+  $('#sBench').addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t || t.id === 'bLoad') return;
+    const b = bench, n = U.sum(b.g), a = t.dataset.act;
+    if (t.dataset.m) b.mode = t.dataset.m;
+    if (t.dataset.ev) b.ev = +t.dataset.ev;
+    if (t.dataset.add && n + +t.dataset.add <= 64) b.g.push(+t.dataset.add);
+    if (t.dataset.pre) b.g = t.dataset.pre.split(',').map(Number);
+    if (a === 'a-') b.a = Math.max(1, b.a - 1); if (a === 'a+') b.a = Math.min(16, b.a + 1);
+    if (a === 'b-') b.b = Math.max(1, b.b - 1); if (a === 'b+') b.b = Math.min(16, b.b + 1);
+    if (a === 'undo') b.g.pop(); if (a === 'clear') b.g = []; if (a === 'shuf' && n >= 2) b.g = shuffleCut(n);
+    renderBench();
+  });
+  $('#bBand').onchange = e => { bench.band = e.target.checked; renderBench(); };
+  $('#bLoad').onclick = () => { closeSheets(); if (M !== Bench) goScreen('bench'); else Bench.load(); };
+
+  function renderTune() {
+    const seg = (list, cur) => list.map(v => '<button data-v="' + v + '" aria-pressed="' + (cur === v) + '">' + esc(Snd.names[v]) + '</button>').join('');
+    $('#oLv').innerHTML = seg(Snd.left, set.lv); $('#oRv').innerHTML = seg(Snd.right, set.rv);
+    $$('#oWin button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === set.win));
+    $('#oTick').checked = set.ticks; $('#oBuzz').checked = set.buzz; $('#oDelay').value = set.delay; $('#oDv').textContent = set.delay + ' ms';
+  }
+  function pickVoice(side, e) {
+    const b = e.target.closest('button'); if (!b) return;
+    set[side] = b.dataset.v; saveSet(); renderTune(); ui.padNames();
+    const ac = Snd.init(); if (ac) Snd.pad(set[side], ac.currentTime, 0.9, 0);
+  }
+  $('#oLv').onclick = e => pickVoice('lv', e);
+  $('#oRv').onclick = e => pickVoice('rv', e);
+  $('#oWin').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.win = b.dataset.w; saveSet(); renderTune(); };
+  $('#oTick').onchange = e => { set.ticks = e.target.checked; saveSet(); };
+  $('#oBuzz').onchange = e => { set.buzz = e.target.checked; saveSet(); };
+  $('#oDelay').oninput = e => { set.delay = +e.target.value; $('#oDv').textContent = set.delay + ' ms'; saveSet(); };
+  let armed = false;
+  $('#oReset').onclick = e => {
+    if (!armed) { armed = true; e.target.textContent = 'Tap again to clear'; setTimeout(() => { armed = false; e.target.textContent = 'Reset'; }, 3000); return; }
+    done.clear(); store.set('done', []); Object.keys(best).forEach(k => delete best[k]); store.set('best', {}); store.set('eaves', 0);
+    armed = false; e.target.textContent = 'Cleared';
+  };
+  // Calibration: twelve woodblock clicks; the median gap between click and tap becomes the ear delay.
+  let cal = null;
+  $('#oCal').onclick = () => {
+    const ac = Snd.init(); if (!ac) return;
+    const n = 12, iv = 0.6, t0 = ac.currentTime + 0.8, clicks = range(n).map(k => t0 + k * iv);
+    clicks.forEach((t, k) => Snd.play('block', t, k % 4 === 0 ? 1 : 0.7));
+    cal = { taps: [], clicks }; $('#calBox').hidden = false; $('#calMsg').textContent = 'Tap the big button on every click.';
+    setTimeout(() => {
+      const c = cal; cal = null; if (!c) return;
+      const off = c.taps.map(tp => { let b = 9; for (const ck of c.clicks.slice(2)) { const d = tp - ck; if (Math.abs(d) < Math.abs(b)) b = d; } return b; }).filter(d => Math.abs(d) < 0.3).sort((a, b) => a - b);
+      if (off.length < 5) { $('#calMsg').textContent = 'Not enough taps landed. Try again.'; return; }
+      const med = off[off.length >> 1];
+      set.delay = Math.max(-100, Math.min(250, Math.round(((med - Snd.latency()) * 1000) / 5) * 5)); saveSet(); renderTune();
+      $('#calMsg').textContent = 'Done. Ear delay set to ' + set.delay + ' ms.';
+    }, (t0 - ac.currentTime + n * iv + 0.4) * 1000);
+  };
+  $('#calPad').addEventListener('pointerdown', e => { e.preventDefault(); const ac = Snd.ctx(); if (cal && ac) { cal.taps.push(ac.currentTime); e.currentTarget.classList.add('hit'); const el = e.currentTarget; setTimeout(() => el.classList.remove('hit'), 90); } });
+
+  /* ---------- art: drop images into art/ and they appear ---------- */
+  function loadArt(img) {
+    const key = img.dataset.art, exts = ['webp', 'png', 'jpg'];
+    img.hidden = true; if (img.parentElement) img.parentElement.classList.remove('has-art');
+    const tryNext = k => {
+      if (k >= exts.length) { img.removeAttribute('src'); return; }
+      img.onerror = () => tryNext(k + 1);
+      img.onload = () => { img.hidden = false; if (img.parentElement) img.parentElement.classList.add('has-art'); };
+      img.src = 'art/' + key + '.' + exts[k];
+    };
+    tryNext(0);
+  }
+  $$('img[data-art]').forEach(loadArt);
+
+  /* ---------- wiring ---------- */
+  $$('[data-go]').forEach(b => b.addEventListener('click', () => goScreen(b.dataset.go)));
+  $$('[data-home]').forEach(b => b.addEventListener('click', () => goScreen('home')));
+  $$('[data-tune]').forEach(b => b.addEventListener('click', () => { halt(); if (M) M.ui(); renderTune(); $('#calBox').hidden = true; openSheet('#sTune'); }));
+  $('#mMenu').onclick = () => { if (M) { if (M !== Quiet) halt(); M.menu(); if (M.ui) M.ui(); } };
+  $('#go').onclick = () => { if (M) M.go(); };
+  const pace = d => {
+    set.pace = Math.max(50, Math.min(150, set.pace + d)); saveSet(); ui.pace();
+    if (!M) return;
+    if (M === Logs) Logs.need = Logs.needFor();
+    if (E.on && M !== Leak && M !== Eaves) { halt(); M.go(); } else M.ui();
+  };
+  $('#pDn').onclick = () => pace(-10); $('#pUp').onclick = () => pace(10);
+  [['#padL', 0], ['#padR', 1]].forEach(([id, l]) => {
+    const el = $(id);
+    el.addEventListener('pointerdown', e => { e.preventDefault(); if (!el.disabled) tap(l); });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  });
+  addEventListener('keydown', e => {
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.querySelector('.sheet:not([hidden])')) { if (e.key === 'Escape') closeSheets(); return; }
+    if (!M) return;
+    const k = e.key.toLowerCase();
+    if (M === Eaves && /^[1-3]$/.test(k)) { Eaves.answer(+k - 1); return; }
+    if (k === 'f' || k === 'd') { e.preventDefault(); tap(0); }
+    else if (k === 'j' || k === 'k') { e.preventDefault(); tap(1); }
+    else if (k === ' ') { e.preventDefault(); M.go(); }
+    else if (k === 'escape') goScreen('home');
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && E.on && M) { halt(); M.ui(); ui.status('Paused while you were away.'); } });
+
+  /* ---------- frame loop ---------- */
+  let last = performance.now();
+  const hero = $('#heroDial'), hctx = hero.getContext('2d'), cv = $('#dial'), g = cv.getContext('2d');
+  const heroP = prep(U.against(3, 4, 4.2));
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const ac = Snd.ctx();
+    if (M && E.on && ac) {
+      const tt = ac.currentTime - lat();
+      for (const l of [0, 1]) {
+        for (const x of E.tg[l]) {
+          if (x.hit || x.miss) continue;
+          const cy = E.cycles.get(x.c);
+          if (cy && tt > x.t + cy.win[l]) { x.miss = true; if (cy.scoring) { E.fx.push({ k: 'miss', l, i: x.i, t0: now }); if (M.onMiss) M.onMiss(cy, l, x); } }
+        }
+        E.tg[l] = E.tg[l].filter(x => tt - x.t < 3);
+      }
+      for (const [k, cy] of E.cycles) { if (tt > cy.end + 0.2) { E.cycles.delete(k); if (M.judge) M.judge(cy); if (!E.on) break; } }
+      if (E.on && E.ending && tt > E.endT + 0.3) { halt(); if (M.onEnd) M.onEnd(); }
+    }
+    E.fx = E.fx.filter(f => now - f.t0 < 650);
+    if (M && M.frame) M.frame(dt);
+    if (screenName === 'home' && !$('#hero').classList.contains('has-art')) {
+      const s = fit(hero); drawDial(hctx, s.w, s.h, s.d, heroP, (now / 4200) % 1, 4.2, {});
+    } else if (M) {
+      const s = fit(cv), tt = E.on && ac ? ac.currentTime - lat() : null;
+      if (M.view === 'lanes') drawLanes(g, s.w, s.h, s.d, tt, now);
+      else {
+        const cy = tt != null ? cycleAt(tt) : null;
+        const p = cy ? cy.p : M.preview(), fr = cy ? Math.max(0, (tt - cy.start) / (cy.end - cy.start)) : -1;
+        drawDial(g, s.w, s.h, s.d, p, fr, cy ? cy.end - cy.start : 1, { hide: M.hideTargets && M.hideTargets(), fx: E.fx, now, soft: M === Quiet });
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  if (/[?&]debug/.test(location.search)) window.__murmur = { E, tap, Snd, lat };
+  window.claude && window.claude.hot && window.claude.hot.snapshot && window.claude.hot.snapshot(() => ({ screen: screenName }));
+  const start = d => { const s = (d && d.screen) || fromHashName(); goScreen(MODES[s] || s === 'info' ? s : 'home', true); requestAnimationFrame(frame); };
+  if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start((window.claude && window.claude.hot && window.claude.hot.data) || {});
+})();

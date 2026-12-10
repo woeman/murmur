@@ -220,7 +220,24 @@ window.DT = window.DT || {};
   ];
   const isFive = p => p.steps === 5 || p.steps === 10;
   let curCh = null; // the jungle band's current chord, so pitched thumbs fit it
-  const jchord = (p, c) => (isFive(p) ? VAMP[((c % 2) + 2) % 2] : JCH[((c % 4) + 4) % 4]);
+  // Progressions for the Jungle band, one chord per cycle. Voicings move by small steps, and every
+  // run note is a chord tone, so nothing strays out of the key. rm is the bass root (MIDI).
+  const mkv = (name, root, voice) => { const c = mk(name, root, voice, voice.map(m => m + 12).concat(root + 24).sort((a, b) => a - b)); c.rm = root; return c; };
+  const PROGS = {
+    // The original four: i9, iv11, a lydian bII, and a flat-nine dominant home.
+    dusk: [mkv('Dm9', 38, [53, 57, 60, 64]), mkv('Gm11', 43, [53, 58, 60, 62]), mkv('Ebmaj7#11', 39, [55, 58, 62, 69]), mkv('A7b9', 45, [55, 58, 61, 64])],
+    // Backstairs: minor two-fives. i9, ii half-diminished, V7b9, i9, then VI, iv, ii again, and a #9 dominant.
+    backstairs: [mkv('Dm9', 38, [53, 57, 60, 64]), mkv('Em7b5', 40, [55, 58, 62, 64]), mkv('A7b9', 45, [55, 58, 61, 64]), mkv('Dm9', 38, [53, 57, 60, 64]),
+      mkv('Bbmaj9', 46, [53, 57, 60, 62]), mkv('Gm9', 43, [53, 57, 58, 62]), mkv('Em7b5', 40, [52, 55, 58, 62]), mkv('A7#9', 45, [55, 61, 64, 72])],
+    // Line cliché: an inner voice falls D, C#, C, B under D minor, then iv9, a dorian IV9, III, and ii-V home.
+    cliche: [mkv('Dm9', 38, [53, 57, 62, 64]), mkv('Dm(maj7)', 38, [53, 57, 61, 64]), mkv('Dm7', 38, [53, 57, 60, 64]), mkv('Dm6', 38, [53, 57, 59, 62]),
+      mkv('Gm9', 43, [53, 57, 58, 62]), mkv('C9', 36, [52, 55, 58, 62]), mkv('Fmaj7', 41, [52, 57, 60, 64]), mkv('A7b9b13', 45, [55, 58, 61, 65])],
+    // Undertow: darkest. i11, the phrygian bII, VI, iv, ii half-diminished, bII again, V7b9, and a i(maj9) that never quite settles.
+    undertow: [mkv('Dm11', 38, [53, 57, 60, 67]), mkv('Ebmaj7#11', 39, [55, 58, 62, 69]), mkv('Bbmaj9', 46, [53, 57, 60, 62]), mkv('Gm11', 43, [53, 58, 60, 62]),
+      mkv('Em7b5', 40, [52, 55, 58, 62]), mkv('Ebmaj7#11', 39, [55, 58, 62, 67]), mkv('A7b9', 45, [55, 58, 61, 64]), mkv('Dm(maj9)', 38, [53, 57, 61, 64])]
+  };
+  const progNow = () => PROGS[DT.sound.prog] || PROGS.undertow;
+  const jchord = (p, c) => { if (isFive(p)) return VAMP[((c % 2) + 2) % 2]; const P = progNow(); return P[((c % P.length) + P.length) % P.length]; };
 
   // Per-run effects, hung off the run's bus so stopping silences the echoes too.
   function jfx(out) {
@@ -334,6 +351,23 @@ window.DT = window.DT || {};
       s.connect(g); s2.connect(g2); g.connect(out); g2.connect(out);
       s.start(t); s2.start(t); s.stop(t + d + 0.02); s2.stop(t + 0.1);
     },
+    // Funky bass: a fingered bass with a filter snap, octave pops, slides and dead-note ghosts.
+    fbass(t, v, out, f, d, kind, slideFrom) {
+      const a = osc('sawtooth', f), b = osc('square', f), fl = ac.createBiquadFilter(), g = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = curve(1.8);
+      const bright = kind === 'pop' ? 3200 : kind === 'ghost' ? 500 : 1500;
+      if (slideFrom) { [a, b].forEach(o => { o.frequency.setValueAtTime(slideFrom, t); o.frequency.exponentialRampToValueAtTime(f, t + Math.min(0.06, d * 0.5)); }); }
+      b.detune.value = 6;
+      fl.type = 'lowpass'; fl.Q.value = kind === 'pop' ? 6 : 3;
+      fl.frequency.setValueAtTime(bright, t); fl.frequency.exponentialRampToValueAtTime(Math.max(140, f * 1.6), t + (kind === 'ghost' ? 0.03 : 0.16));
+      const dd = kind === 'ghost' ? 0.045 : d;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * (kind === 'ghost' ? 0.5 : 1), t + 0.004);
+      g.gain.setValueAtTime(v * 0.7, t + Math.max(0.01, dd * 0.6)); g.gain.exponentialRampToValueAtTime(0.0001, t + dd);
+      a.connect(fl); b.connect(fl); fl.connect(sh); sh.connect(g); g.connect(out);
+      [a, b].forEach(o => { o.start(t); o.stop(t + dd + 0.02); });
+      if (kind === 'ghost') noiseHit(t, v * 0.3, out, 900, 2, 0.03, 'bandpass');
+      // A sine sub under the root notes keeps the floor solid on big speakers.
+      if (kind === 'root') { const s = osc('sine', f), sg = ac.createGain(); env(sg, t, v * 0.6, 0.004, d); s.connect(sg); sg.connect(out); s.start(t); s.stop(t + d + 0.02); }
+    },
     // Breathy sax-ish lead: saw and triangle, a filter that opens on the attack, late vibrato, a puff of breath.
     lead(t, v, out, f, d) {
       const a = osc('sawtooth', f), b = osc('triangle', f * 1.002), fl = ac.createBiquadFilter(), g = ac.createGain();
@@ -439,6 +473,9 @@ window.DT = window.DT || {};
       of.type = 'lowpass'; of.frequency.setValueAtTime(400, t); of.frequency.exponentialRampToValueAtTime(5000, t + len);
       og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.12, t + len);
       o.connect(of); of.connect(og); og.connect(J.mix); o.start(t); o.stop(t + len);
+      // A cymbal swells, and ride bell hits speed up: quarters, then eighths, then sixteenths.
+      swell(t + len * 0.4, len * 0.6, J.mix);
+      for (let k = 0, n = 16; k < n; k++) { const at = t + len * (1 - Math.pow(1 - k / n, 1.6)); JV.ride(at, 0.4 + 0.6 * (k / n), J.perc); }
       // Thin the low end out as it climbs.
       J.hp.frequency.setValueAtTime(20, t); J.hp.frequency.exponentialRampToValueAtTime(700, t + len * 0.97);
     }
@@ -446,7 +483,7 @@ window.DT = window.DT || {};
       J.hp.frequency.cancelScheduledValues(t); J.hp.frequency.setValueAtTime(20, t);
       JV.boom(t, 0.7, J.mix, root / 2 > 30 ? root / 2 : root, 1.4);
       hoover(t, J, root * 4, 0.9);
-      noiseHit(t, 0.35, J.mix, 6000, 0.5, 0.4, 'highpass'); // a crash, cut short by the 0.4 s noise buffer
+      crash(t, 0.9, J.mix, 2.4);
     }
   }
   // Heat from your combo opens the synth filter and pushes the drums harder.
@@ -472,6 +509,25 @@ window.DT = window.DT || {};
     out.gain.setValueAtTime(0.05, t + d * 0.85); out.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2); out.connect(J.syn);
     const fs = [[800, 8], [1150, 10], [2900, 12]].map(([f, q]) => { const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; b.connect(out); return b; });
     voice.forEach((f, k) => [-6, 6].forEach(c => { const s = osc('sawtooth', f); s.detune.value = c + k * 2; fs.forEach(b => s.connect(b)); s.start(t); s.stop(t + d + 0.25); }));
+  }
+  // Cymbals. A crash rings for about two seconds from a looped noise buffer, with metal partials on top.
+  function crash(t, v, out, d) {
+    d = d || 2;
+    const s = ac.createBufferSource(), hp = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = nb; s.loop = true; hp.type = 'highpass'; hp.frequency.value = 4200;
+    g.gain.setValueAtTime(v * 0.5, t); g.gain.exponentialRampToValueAtTime(v * 0.12, t + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    s.connect(hp); hp.connect(g); g.connect(out); s.start(t, Math.random() * 0.3); s.stop(t + d);
+    const bp = ac.createBiquadFilter(), mg = ac.createGain(); bp.type = 'bandpass'; bp.frequency.value = 7400; bp.Q.value = 0.8;
+    mg.gain.setValueAtTime(v * 0.05, t); mg.gain.exponentialRampToValueAtTime(0.0001, t + d * 0.7); bp.connect(mg); mg.connect(out);
+    [3870, 5210, 6750, 8930].forEach(f => { const o = osc('square', f); o.connect(bp); o.start(t); o.stop(t + d * 0.7); });
+  }
+  // A cymbal swelling up to the drop: noise rising in volume and brightness, like a crash played backwards.
+  function swell(t, len, out) {
+    const s = ac.createBufferSource(), hp = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = nb; s.loop = true; hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2500, t); hp.frequency.exponentialRampToValueAtTime(7000, t + len);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + len);
+    s.connect(hp); hp.connect(g); g.connect(out); s.start(t); s.stop(t + len + 0.01);
   }
   // A drone under everything: two low saws beating against each other, and a thin, eerie fifth above.
   function drone(cy, i, t, J, root, growl) {
@@ -526,12 +582,17 @@ window.DT = window.DT || {};
       }
       // Guitar brings the 808 cowbell, on every beat and the odd pickup.
       if (has('guitar') && (pos === 0 || (m >= 4 && pos === 3 && hash(cy.c, u) < 0.4))) JV.bell(tt, pos === 0 ? (u === 0 ? 1 : 0.75) : 0.5, J.perc);
-      // Pipes: an 808 tumbao. It skips beat one, lands mid-beat and pushes the next chord in early.
+      // Pipes: a funky bass that plays around the keys. It takes the downbeats and the "and"s the montuno leaves,
+      // pops the octave, ghosts dead notes, and walks chromatically into the next chord.
       if (has('pipes')) {
-        const push = u === U - 1 && pos === Math.min(m - 1, 2), mid = u % 2 === 1 && u < U - 1 && pos === Math.min(m - 1, 2);
-        if (push) JV.boom(tt, 0.85, J.mix, nx.root, Math.min(0.9, (m - pos) * ss + sd));
-        else if (mid) JV.boom(tt, 0.7, J.mix, ch.root * 1.5, Math.min(0.6, (m - pos) * ss + ss));
-        else if (U <= 2 && u === 0 && pos === m - 1) JV.boom(tt, 0.7, J.mix, ch.root, Math.min(0.6, ss * 2));
+        const r = ch.rm || 38, seven = /maj/.test(ch.name) ? 11 : /6/.test(ch.name) && !/7/.test(ch.name) ? 9 : 10, five = /b5/.test(ch.name) ? 6 : 7;
+        const nr = nx.rm || 38, last = s === p.steps * sub - 1, len = Math.max(0.08, ss * 1.6), hv = hash(s, cy.c);
+        if (last && sub * p.steps > 2) JV.fbass(tt, 0.32, J.mix, hz(nr + (hv < 0.5 ? -1 : 1)), ss * 0.9, 'note');
+        else if (pos === 0 && u === 0) JV.fbass(tt, 0.4, J.mix, hz(r), Math.max(len, ss * 3), 'root', hv < 0.3 ? hz(r - 2) : 0);
+        else if (pos === 0) JV.fbass(tt, 0.33, J.mix, hz(r + (u % 2 ? five : 0)), len, u % 2 ? 'note' : 'root');
+        else if (pos === 2 && m >= 3) JV.fbass(tt, 0.3, J.mix, hz(r + (hv < 0.55 ? 12 : seven)), ss * 0.8, hv < 0.55 ? 'pop' : 'note', hv > 0.85 ? hz(r + seven - 2) : 0);
+        else if (pos === 1 && hv < 0.45) JV.fbass(tt, 0.3, J.mix, hz(r), ss, 'ghost');
+        else if (pos === 3 && hv < 0.35) JV.fbass(tt, 0.26, J.mix, hz(r + 12), ss * 0.7, 'pop');
       }
       // Chimes: a montuno, piano on the offbeats, alternating the full chord and octave-doubled runs.
       if (has('chimes')) {
@@ -565,10 +626,7 @@ window.DT = window.DT || {};
     // Choir: formant-filtered saws singing "aah" on the chord, once the whole band is in.
     if (lvl >= 4 && i === 0) choir(t, J, ch.voice, Math.max(1.2, cy.end - cy.start));
     // Pipes also growl underneath: a quiet reese from each hum to the next.
-    if (has('pipes') && (p.Rs.has(i) || (!p.R.length && i === 0))) {
-      const span = nextAfter(p.R.length ? p.R : [0], i, p.steps), d = Math.min(2.2, Math.max(0.16, span * sd - 0.02));
-      reeseNote(t, 0.4, J.mix, ch.root, d, 0);
-    }
+    // (The reese used to growl here; the funky bass carries the low end now.)
     // Kettle: a slow, warbling pad on the extended chord.
     if (has('kettle') && i === 0) {
       const d = Math.max(1.2, cy.end - cy.start), a = Math.min(0.5, d * 0.25);
@@ -677,6 +735,13 @@ window.DT = window.DT || {};
 
   DT.sound = {
     style: 'jungle',
+    prog: 'undertow',
+    progNames: { undertow: 'Undertow', backstairs: 'Backstairs', cliche: 'Line cliché', dusk: 'Dusk' },
+    // For the demos: the chords of a progression.
+    progChords: name => PROGS[name],
+    fbass: (t, v, out, f, d, kind, from) => JV.fbass(t, v, out, f, d, kind, from),
+    crash: (t, v, out, d) => crash(t, v, out, d),
+    swell: (t, len, out) => swell(t, len, out),
     keys: 'rhodes',
     keyNames: { rhodes: 'Rhodes', wurli: 'Wurli', dx: 'FM piano' },
     // For the keyboard demos: play one key voice.

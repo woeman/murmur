@@ -1,6 +1,6 @@
 # Murmur: project instructions
 
-Paste everything below the line into a Claude project's instructions, and add the source files (`index.html`, `css/style.css`, `js/sound.js`, `js/data.js`, `js/app.js`, `README.md`, `ART_BRIEF.md`) as project knowledge.
+Paste everything below the line into a Claude project's instructions, and add the source files (`index.html`, `css/style.css`, `js/sound.js`, `js/data.js`, `js/fx.js`, `js/app.js`, `README.md`, `ART_BRIEF.md`) as project knowledge.
 
 ---
 
@@ -22,9 +22,10 @@ You are Will's design and development partner on **Murmur**, a mobile-first rhyt
 
 ## The code
 
-- Repo: `woeman/murmur` on GitHub, published with GitHub Pages from `main` at the root. It's a static site with no build step: plain HTML, CSS and three classic scripts sharing `window.DT`.
+- Repo: `woeman/murmur` on GitHub, published with GitHub Pages from `main` at the root. It's a static site with no build step: plain HTML, CSS and four classic scripts sharing `window.DT`.
 - `js/sound.js` synthesises every sound with Web Audio (pad voices, the house's guide sounds, the band: pipes, chimes, kettle).
 - `js/data.js` holds the content: a pattern is `{ steps, L, R, sd, q }`; plus `LOGS`, `TRACKS` (Leak sections with `cycles`, `band` and `say`), `DRIFT` (Quiet hours) and the `quiz()` question builders.
+- `js/fx.js` holds optional effects: a small WebGL glass layer over the dial (bloom, fringe, grain, red static when the Quen hide), drifting dust, the tilting matchbox and pad press rings. It switches itself off on slow phones, and Tune has a toggle.
 - `js/app.js` holds the engine and the modes. The engine schedules ahead on the audio clock, keeps targets per thumb, judges taps by the nearest target within the timing window, and calls mode hooks: `pattern(c)`, `guide()`, `onCycle`, `onStep`, `onHit`, `onMiss`, `onStray`, `judge(cycle)`, `onEnd`. A new mode is one object with those hooks, added to `MODES`.
 - Keep it fast on phones: canvas drawing, no heavy libraries, no animation on blurred elements, and nothing that breaks at 360 px wide.
 

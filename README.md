@@ -46,6 +46,7 @@ index.html          screens and sheets
 css/style.css       all styling
 js/sound.js         Web Audio synth: pad voices, the house, the band
 js/data.js          patterns, logs, Leak tracks, Quiet hours playlist, Eavesdrop questions
+js/fx.js            optional life: WebGL glass over the dial, dust, matchbox tilt
 js/app.js           the engine, the five modes, drawing and settings
 art/                optional pictures (see ART_BRIEF.md)
 icons/              app icons

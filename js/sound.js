@@ -160,7 +160,6 @@ window.DT = window.DT || {};
       env(sg, t, v * 0.6, 0.001, 0.07); s.connect(sg); sg.connect(sh); s.start(t); s.stop(t + 0.09);
       noiseHit(t, v * 0.9, sh, 2100, 1.1, 0.12, 'bandpass');
       noiseHit(t, v * 0.42, out, 5200, 0.9, 0.045, 'highpass');
-      noiseHit(t + 0.009, v * 0.25, out, 3600, 2.5, 0.02, 'bandpass');
     },
     reese(t, v, out, f) { reeseNote(t, v * 0.8, out, f || 146.83, 0.26, 0); }
   };
@@ -256,6 +255,61 @@ window.DT = window.DT || {};
     J.stop = () => lfos.forEach(o => { try { o.stop(); } catch (e) {} });
     out._j = J; return J;
   }
+
+
+  // Electric keyboards for the montuno and comping. Pick one in Tune.
+  const KEYS = {
+    // Rhodes: a sine tine with an FM bark on the attack and a slow tremolo.
+    rhodes(t, v, out, f, d) {
+      const c = osc('sine', f), m = osc('sine', f), mg = ac.createGain(), tine = osc('sine', f * 14), tg = ac.createGain(), g = ac.createGain();
+      mg.gain.setValueAtTime(f * 1.4, t); mg.gain.exponentialRampToValueAtTime(f * 0.08, t + 0.25);
+      m.connect(mg); mg.connect(c.frequency);
+      env(tg, t, v * 0.12, 0.001, 0.05); tine.connect(tg); tg.connect(out);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.004); g.gain.exponentialRampToValueAtTime(v * 0.35, t + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.25);
+      c.connect(g); g.connect(out);
+      [c, m, tine].forEach(o => { o.start(t); o.stop(t + d + 0.3); });
+    },
+    // Wurlitzer: a reedy triangle pushed into drive, so it barks when played hard.
+    wurli(t, v, out, f, d) {
+      const a = osc('triangle', f), b = osc('square', f * 2), bg = ac.createGain(), sh = ac.createWaveShaper(), fl = ac.createBiquadFilter(), g = ac.createGain();
+      sh.curve = curve(2.5); bg.gain.setValueAtTime(0.35, t); bg.gain.exponentialRampToValueAtTime(0.02, t + 0.12);
+      fl.type = 'lowpass'; fl.frequency.setValueAtTime(f * 8, t); fl.frequency.exponentialRampToValueAtTime(f * 3, t + 0.3);
+      a.connect(sh); b.connect(bg); bg.connect(sh); sh.connect(fl); fl.connect(g); g.connect(out);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 0.8, t + 0.005); g.gain.exponentialRampToValueAtTime(v * 0.3, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
+      [a, b].forEach(o => { o.start(t); o.stop(t + d + 0.25); });
+    },
+    // FM electric piano, the glassy 80s kind: two operator pairs, one bright and bell-like.
+    dx(t, v, out, f, d) {
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.003); g.gain.exponentialRampToValueAtTime(v * 0.3, t + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.4);
+      g.connect(out);
+      [[1, f * 0.9, 0.6], [14, f * 2.2, 0.05]].forEach(([ratio, depth, fall]) => {
+        const c = osc('sine', f), m = osc('sine', f * ratio), mg = ac.createGain();
+        mg.gain.setValueAtTime(depth, t); mg.gain.exponentialRampToValueAtTime(Math.max(1, depth * 0.03), t + fall);
+        m.connect(mg); mg.connect(c.frequency); c.connect(g); c.start(t); m.start(t); c.stop(t + d + 0.45); m.stop(t + d + 0.45);
+      });
+    },
+    // Organ: drawbars at 16', 8', 4' and 2 2/3', a key click, and a spinning-speaker wobble.
+    organ(t, v, out, f, d) {
+      const g = ac.createGain(), trem = osc('sine', 6.2), tg = ac.createGain();
+      tg.gain.value = v * 0.25; trem.connect(tg); tg.connect(g.gain);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v * 0.6, t + 0.008); g.gain.setValueAtTime(v * 0.6, t + d); g.gain.linearRampToValueAtTime(0.0001, t + d + 0.04);
+      g.connect(out);
+      [[0.5, 0.5], [1, 0.6], [2, 0.35], [3, 0.25]].forEach(([r, a]) => { const o = osc('sine', f * r), og = ac.createGain(); og.gain.value = a; o.connect(og); og.connect(g); o.start(t); o.stop(t + d + 0.05); });
+      trem.start(t); trem.stop(t + d + 0.05);
+      noiseHit(t, v * 0.2, out, 3000, 1, 0.006, 'bandpass');
+    },
+    // Analog poly: two detuned saws through a lowpass that opens and closes, with a chorus-like wobble.
+    juno(t, v, out, f, d) {
+      const fl = ac.createBiquadFilter(), g = ac.createGain(), ch = osc('sine', 0.6), cg = ac.createGain();
+      fl.type = 'lowpass'; fl.Q.value = 3; fl.frequency.setValueAtTime(f * 2, t); fl.frequency.linearRampToValueAtTime(f * 7, t + 0.05); fl.frequency.exponentialRampToValueAtTime(f * 2.5, t + d);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 0.6, t + 0.01); g.gain.setValueAtTime(v * 0.5, t + d); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.25);
+      cg.gain.value = 9; ch.connect(cg);
+      fl.connect(g); g.connect(out);
+      [-8, 8].forEach(c => { const s = osc('sawtooth', f); s.detune.value = c; cg.connect(s.detune); s.connect(fl); s.start(t); s.stop(t + d + 0.3); });
+      ch.start(t); ch.stop(t + d + 0.3);
+    }
+  };
 
   // Salsa and 808 voices.
   const JV = {
@@ -376,7 +430,7 @@ window.DT = window.DT || {};
     if (build) addRoll(hits, n);
     // In a drum pattern your thumbs are the kick and snare, so the band leaves those to you.
     // Only quiet ghost snares stay, so nothing in the band sounds like a second tap.
-    if (p.kit) hits.forEach((h, k) => { hits[k] = h.filter(x => x[0] !== 'k' && !(x[0] === 's' && x[1] > 0.3)); });
+    if (p.kit) hits.forEach((h, k) => { hits[k] = h.filter(x => x[0] !== 'k' && x[0] !== 's' && x[0] !== 'r'); });
     return hits;
   }
   // Build-up roll over the second half of a cycle: eighths, then sixteenths, then thirty-seconds, getting louder.
@@ -432,6 +486,12 @@ window.DT = window.DT || {};
       s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.08); s.frequency.exponentialRampToValueAtTime(f, t + 0.3);
       s.connect(fl); s.start(t); s.stop(t + d + 0.02);
     });
+  }
+  function choir(t, J, voice, d) {
+    const out = ac.createGain(); out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.05, t + 0.4);
+    out.gain.setValueAtTime(0.05, t + d * 0.85); out.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2); out.connect(J.syn);
+    const fs = [[800, 8], [1150, 10], [2900, 12]].map(([f, q]) => { const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; b.connect(out); return b; });
+    voice.forEach((f, k) => [-6, 6].forEach(c => { const s = osc('sawtooth', f); s.detune.value = c + k * 2; fs.forEach(b => s.connect(b)); s.start(t); s.stop(t + d + 0.25); }));
   }
   // A drone under everything: two low saws beating against each other, and a thin, eerie fifth above.
   function drone(cy, i, t, J, root, growl) {
@@ -498,8 +558,9 @@ window.DT = window.DT || {};
         const off = m >= 4 ? pos === 1 || pos === 3 : m === 3 ? pos === 2 : pos === 1;
         if (off) {
           const k = (s + cy.c) % 4;
-          if (k % 2 === 0) ch.voice.forEach(f => JV.key(tt, 0.05, J.keys, f * 2, 0.22));
-          else { const f = ch.run[(s >> 1) % ch.run.length]; JV.key(tt, 0.08, J.keys, f, 0.2); JV.key(tt, 0.05, J.keys, f * 2, 0.16); }
+          const K = KEYS[DT.sound.keys] || KEYS.rhodes;
+          if (k % 2 === 0) ch.voice.forEach(f => K(tt, 0.05, J.keys, f * 2, 0.22));
+          else { const f = ch.run[(s >> 1) % ch.run.length]; K(tt, 0.08, J.keys, f, 0.2); K(tt, 0.05, J.keys, f * 2, 0.16); }
         }
       }
       // Kettle: an acid line, gated by Euclid and walking the chord's run with leaps.
@@ -511,6 +572,18 @@ window.DT = window.DT || {};
         }
       }
     }
+    // More of the house joins as the band fills up.
+    for (let j = 0; j < sub; j++) {
+      const tt = t + j * ss, s = i * sub + j, u = unitAt(s), [at, m] = units[u], pos = s - at;
+      // Shaker on every sixteenth, leaning on the offbeats.
+      if (lvl >= 2) noiseHit(tt, (pos % 2 ? 0.09 : 0.05) * (1 + heat), J.perc, 6500, 1.2, 0.04, 'bandpass');
+      // Bongos answer the clave: a high and a low skin on the offbeats.
+      if (has('chimes') && pos % 2 === 1 && hash(s, cy.c + 3) < 0.55) JV.timbale(tt, 0.35, J.perc, hash(s, 9) < 0.5);
+      // Tambourine on the backbeats.
+      if (has('guitar') && pos === 0 && u > 0 && (U - 1 - u) % 2 === 0) noiseHit(tt, 0.2, J.perc, 8000, 2, 0.12, 'bandpass');
+    }
+    // Choir: formant-filtered saws singing "aah" on the chord, once the whole band is in.
+    if (lvl >= 4 && i === 0) choir(t, J, ch.voice, Math.max(1.2, cy.end - cy.start));
     // Pipes also growl underneath: a quiet reese from each hum to the next.
     if (has('pipes') && (p.Rs.has(i) || (!p.R.length && i === 0))) {
       const span = nextAfter(p.R.length ? p.R : [0], i, p.steps), d = Math.min(2.2, Math.max(0.16, span * sd - 0.02));
@@ -624,6 +697,10 @@ window.DT = window.DT || {};
 
   DT.sound = {
     style: 'jungle',
+    keys: 'rhodes',
+    keyNames: { rhodes: 'Rhodes', wurli: 'Wurli', dx: 'FM piano', organ: 'Organ', juno: 'Analog poly' },
+    // For the keyboard demos: play one key voice.
+    key(name, t, v, out, f, d) { KEYS[name](t, v, out || master, f, d); },
     breakFor: buildBreak, // for testing: the drum grid for one cycle
     chordNow: () => curCh,
     init,

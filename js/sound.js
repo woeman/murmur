@@ -236,7 +236,19 @@ window.DT = window.DT || {};
     undertow: [mkv('Dm11', 38, [53, 57, 60, 67]), mkv('Ebmaj7#11', 39, [55, 58, 62, 69]), mkv('Bbmaj9', 46, [53, 57, 60, 62]), mkv('Gm11', 43, [53, 58, 60, 62]),
       mkv('Em7b5', 40, [52, 55, 58, 62]), mkv('Ebmaj7#11', 39, [55, 58, 62, 67]), mkv('A7b9', 45, [55, 58, 61, 64]), mkv('Dm(maj9)', 38, [53, 57, 61, 64])]
   };
-  const progNow = () => PROGS[DT.sound.prog] || PROGS.undertow;
+  // Rotation: the three progressions in turn, each followed by a spell on a D pedal so the ear can rest.
+  // Line cliché and Undertow are stretched out, with chords held for two cycles and a few added on the way.
+  const PEDAL = [mkv('Dm9', 38, [53, 57, 60, 64]), mkv('Dm11', 38, [53, 57, 60, 67]), mkv('Gm9/D', 38, [53, 57, 58, 62]), mkv('Dm9', 38, [53, 57, 62, 64])];
+  const [cl, bs, ut] = [PROGS.cliche, PROGS.backstairs, PROGS.undertow];
+  PROGS.rotation = [].concat(
+    PEDAL,
+    [cl[0], cl[0], cl[1], cl[1], cl[2], cl[2], cl[3], cl[3], cl[4], cl[5], cl[6], mkv('Bbmaj7', 46, [53, 57, 62, 65]), mkv('Em7b5', 40, [52, 55, 58, 62]), cl[7]],
+    PEDAL,
+    bs,
+    PEDAL,
+    [ut[0], ut[0], ut[1], ut[2], ut[3], ut[3], ut[4], ut[5], mkv('Gm6', 43, [52, 55, 58, 62]), ut[6], ut[6], ut[7]]
+  );
+  const progNow = () => PROGS[DT.sound.prog] || PROGS.rotation;
   const jchord = (p, c) => { if (isFive(p)) return VAMP[((c % 2) + 2) % 2]; const P = progNow(); return P[((c % P.length) + P.length) % P.length]; };
 
   // Per-run effects, hung off the run's bus so stopping silences the echoes too.
@@ -481,9 +493,9 @@ window.DT = window.DT || {};
     }
     if (cy.drop) {
       J.hp.frequency.cancelScheduledValues(t); J.hp.frequency.setValueAtTime(20, t);
-      JV.boom(t, 0.7, J.mix, root / 2 > 30 ? root / 2 : root, 1.4);
+      JV.boom(t, 0.5, J.mix, root / 2 > 30 ? root / 2 : root, 1.4);
       hoover(t, J, root * 4, 0.9);
-      crash(t, 0.9, J.mix, 2.4);
+      crash(t, 0.5, J.mix, 2.4);
     }
   }
   // Heat from your combo opens the synth filter and pushes the drums harder.
@@ -735,8 +747,8 @@ window.DT = window.DT || {};
 
   DT.sound = {
     style: 'jungle',
-    prog: 'undertow',
-    progNames: { undertow: 'Undertow', backstairs: 'Backstairs', cliche: 'Line cliché', dusk: 'Dusk' },
+    prog: 'rotation',
+    progNames: { rotation: 'Rotation', undertow: 'Undertow', backstairs: 'Backstairs', cliche: 'Line cliché', dusk: 'Dusk' },
     // For the demos: the chords of a progression.
     progChords: name => PROGS[name],
     fbass: (t, v, out, f, d, kind, from) => JV.fbass(t, v, out, f, d, kind, from),

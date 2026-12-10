@@ -8,13 +8,13 @@
     get(k, d) { try { const v = localStorage.getItem('murmur.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('murmur.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'generous', lv: 'chop', rv: 'kick', fx: true, style: 'jungle', keys: 'rhodes', prog: 'undertow' }, store.get('set', {}));
+  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'generous', lv: 'chop', rv: 'kick', fx: true, style: 'jungle', keys: 'rhodes', prog: 'rotation' }, store.get('set', {}));
   // Dec 2026: thumbs default to the break snare and the floor thump. Move older saved settings over once.
   if (!set.v2) { set.lv = 'chop'; set.rv = 'kick'; set.v2 = true; }
   if (!set.v3) { set.win = 'generous'; set.v3 = true; } // Dec 2026: a wider default timing window
   try { localStorage.setItem('murmur.set', JSON.stringify(set)); } catch (e) {}
   if (!Snd.keyNames[set.keys]) set.keys = 'rhodes';
-  if (!Snd.progNames[set.prog]) set.prog = 'undertow';
+  if (!Snd.progNames[set.prog] || !set.v4) { set.prog = 'rotation'; set.v4 = true; }
   Snd.style = set.style; Snd.keys = set.keys; Snd.prog = set.prog;
   const saveSet = () => store.set('set', set);
   const done = new Set(store.get('done', []));

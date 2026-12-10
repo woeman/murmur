@@ -10,6 +10,14 @@ window.DT = window.DT || {};
 (function (DT) {
   'use strict';
   let ac = null, master = null, wall = null, nb = null, bus = null, pi = 0, crush = null;
+  const curves = {};
+  // A soft clipper; higher k drives harder.
+  function curve(k) {
+    if (curves[k]) return curves[k];
+    const c = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; c[i] = Math.tanh(x * k) / Math.tanh(k); }
+    return (curves[k] = c);
+  }
 
   // A minor-key loop the band moves through, one chord per cycle: Dm, Bb, F, C.
   const CHORDS = [
@@ -28,7 +36,7 @@ window.DT = window.DT || {};
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
       try { ac = new AC({ latencyHint: 'interactive' }); } catch (e) { ac = new AC(); }
       const comp = ac.createDynamicsCompressor();
-      comp.threshold.value = -14; comp.ratio.value = 4;
+      comp.threshold.value = -14; comp.ratio.value = 8; comp.attack.value = 0.002; comp.release.value = 0.12;
       wall = ac.createBiquadFilter(); wall.type = 'lowpass'; wall.frequency.value = 18000; wall.Q.value = 0.5;
       master = ac.createGain(); master.gain.value = 0.85;
       master.connect(wall); wall.connect(comp); comp.connect(ac.destination);
@@ -117,10 +125,14 @@ window.DT = window.DT || {};
       env(g, t, v * 0.75, 0.002, 0.32); s.connect(g); g.connect(out); s.start(t); s.stop(t + 0.35);
       noiseHit(t, v * 0.3, out, 900, 1, 0.06, 'lowpass');
     },
+    // Floor thump: a deep sine that falls to 36 Hz. A little drive adds overtones so phone speakers can still show it.
     kick(t, v, out) {
-      const s = osc('sine'), g = ac.createGain();
-      s.frequency.setValueAtTime(140, t); s.frequency.exponentialRampToValueAtTime(48, t + 0.18);
-      env(g, t, v * 0.95, 0.002, 0.38); s.connect(g); g.connect(out); s.start(t); s.stop(t + 0.4);
+      const s = osc('sine'), g = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = curve(3);
+      s.frequency.setValueAtTime(130, t); s.frequency.exponentialRampToValueAtTime(52, t + 0.07); s.frequency.exponentialRampToValueAtTime(36, t + 0.4);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 0.5, t + 0.003);
+      g.gain.setValueAtTime(v * 0.42, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+      s.connect(sh); sh.connect(g); g.connect(out); s.start(t); s.stop(t + 0.64);
+      noiseHit(t, v * 0.2, out, 2600, 1.2, 0.01, 'bandpass');
     },
     tick(t, v, out) { noiseHit(t, v * 0.13, out, 5200, 0.7, 0.025, 'highpass'); },
     // Jungle kit. House noises pushed hard: the boiler thumps, a cupboard door cracks, cutlery rattles.
@@ -139,7 +151,17 @@ window.DT = window.DT || {};
       noiseHit(t, v * 0.3, out, 6000, 0.7, d * 0.6, 'highpass');
     },
     jhat(t, v, out, d) { noiseHit(t, v * 0.22, out, 7500, 0.8, d || 0.03, 'highpass'); },
-    chop(t, v, out) { V.jsnare(t, v * 0.9, out, 0.11); },
+    // Break snare: a hard crack on top, a short driven body, and a rattle. Harsh on purpose.
+    chop(t, v, out) {
+      const sh = ac.createWaveShaper(), g = ac.createGain(); sh.curve = curve(5); g.gain.value = 0.4;
+      sh.connect(g); g.connect(out);
+      const s = osc('triangle'), sg = ac.createGain();
+      s.frequency.setValueAtTime(330, t); s.frequency.exponentialRampToValueAtTime(185, t + 0.04);
+      env(sg, t, v * 0.6, 0.001, 0.07); s.connect(sg); sg.connect(sh); s.start(t); s.stop(t + 0.09);
+      noiseHit(t, v * 0.9, sh, 2100, 1.1, 0.12, 'bandpass');
+      noiseHit(t, v * 0.42, out, 5200, 0.9, 0.045, 'highpass');
+      noiseHit(t + 0.009, v * 0.25, out, 3600, 2.5, 0.02, 'bandpass');
+    },
     reese(t, v, out, f) { reeseNote(t, v * 0.8, out, f || 146.83, 0.26, 0); }
   };
 
@@ -205,13 +227,15 @@ window.DT = window.DT || {};
   function jfx(out) {
     if (out._j) return out._j;
     const J = {}, lfos = [];
-    J.base = JMIX; J.mix = ac.createGain(); J.mix.gain.value = JMIX; J.mix.connect(out);
+    // The highpass sweeps up through a build-up and snaps open on the drop.
+    J.hp = ac.createBiquadFilter(); J.hp.type = 'highpass'; J.hp.frequency.value = 20; J.hp.Q.value = 2; J.hp.connect(out);
+    J.base = JMIX; J.mix = ac.createGain(); J.mix.gain.value = JMIX; J.mix.connect(J.hp);
     // Drums go through a soft clipper for a bit of dusty grit.
     if (!crush) {
       crush = new Float32Array(1024);
-      for (let k = 0; k < 1024; k++) { const x = k / 511.5 - 1; crush[k] = Math.tanh(x * 2.2) / Math.tanh(2.2); }
+      crush = curve(2.2);
     }
-    const sh = ac.createWaveShaper(); sh.curve = crush;
+    const sh = ac.createWaveShaper(); sh.curve = curve(4);
     J.drums = ac.createGain(); J.drums.gain.value = 0.62; J.drums.connect(sh); sh.connect(J.mix);
     J.perc = ac.createGain(); J.perc.gain.value = 0.5; J.perc.connect(J.mix);
     // Synths sweep through a resonant lowpass, slowly breathing open and shut.
@@ -316,7 +340,7 @@ window.DT = window.DT || {};
     return units;
   }
   // The drums for one cycle, as a list of hits on each sixteenth.
-  function buildBreak(p, sub, lvl, c) {
+  function buildBreak(p, sub, lvl, c, build) {
     const n = p.steps * sub, hits = Array.from({ length: n }, () => []), units = unitsOf(p, sub), U = units.length, jazz = isFive(p);
     units.forEach(([at, m], u) => {
       const snare = U === 1 ? false : u > 0 && (U - 1 - u) % 2 === 0;
@@ -349,7 +373,59 @@ window.DT = window.DT || {};
     }
     // Every eighth cycle, a beat drops out for a breath.
     if (lvl >= 3 && c % 8 === 6 && U > 2) { const [at, m] = units[1]; for (let j = 0; j < m; j++) hits[at + j] = hits[at + j].filter(h => h[0] === 'h' || h[0] === 'c'); }
+    if (build) addRoll(hits, n);
+    // In a drum pattern your thumbs are the kick and snare, so the band leaves those to you.
+    if (p.kit) hits.forEach((h, k) => { hits[k] = h.filter(x => !((x[0] === 'k' || x[0] === 's') && x[1] >= 0.9)); });
     return hits;
+  }
+  // Build-up roll over the second half of a cycle: eighths, then sixteenths, then thirty-seconds, getting louder.
+  function addRoll(hits, n) {
+    const from = Math.floor(n / 2);
+    for (let s = from; s < n; s++) {
+      const f = (s - from) / Math.max(1, n - from), v = 0.3 + 0.6 * f;
+      hits[s] = hits[s].filter(h => h[0] === 'h');
+      if (f < 0.25 ? (s - from) % 2 === 0 : true) hits[s].push(['s', Math.min(0.85, v)]);
+      if (f >= 0.6) hits[s].push(['r', 1]);
+    }
+  }
+  // Build-ups and drops, shared by Jungle and Techno. The mode marks the last cycle of a section (build) and the first of the next (drop).
+  function buildAndDrop(cy, i, t, J, root) {
+    if (i !== 0) return;
+    const len = cy.end - cy.start;
+    if (cy.build) {
+      // Riser: noise through a bandpass sweeping up, and a saw climbing an octave, both swelling.
+      const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+      s.buffer = nb; s.loop = true; fl.type = 'bandpass'; fl.Q.value = 3;
+      fl.frequency.setValueAtTime(300, t); fl.frequency.exponentialRampToValueAtTime(7000, t + len);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + len);
+      s.connect(fl); fl.connect(g); g.connect(J.mix); s.start(t); s.stop(t + len);
+      const o = osc('sawtooth', root * 2), og = ac.createGain(), of = ac.createBiquadFilter();
+      o.frequency.setValueAtTime(root * 2, t); o.frequency.exponentialRampToValueAtTime(root * 4, t + len);
+      of.type = 'lowpass'; of.frequency.setValueAtTime(400, t); of.frequency.exponentialRampToValueAtTime(5000, t + len);
+      og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.12, t + len);
+      o.connect(of); of.connect(og); og.connect(J.mix); o.start(t); o.stop(t + len);
+      // Thin the low end out as it climbs.
+      J.hp.frequency.setValueAtTime(20, t); J.hp.frequency.exponentialRampToValueAtTime(700, t + len * 0.97);
+    }
+    if (cy.drop) {
+      J.hp.frequency.cancelScheduledValues(t); J.hp.frequency.setValueAtTime(20, t);
+      JV.boom(t, 0.7, J.mix, root / 2 > 30 ? root / 2 : root, 1.4);
+      noiseHit(t, 0.35, J.mix, 6000, 0.5, 0.4, 'highpass'); // a crash, cut short by the 0.4 s noise buffer
+    }
+  }
+  // A drone under everything: two low saws beating against each other, and a thin, eerie fifth above.
+  function drone(cy, i, t, J, root) {
+    if (i !== 0) return;
+    const d = Math.max(1.2, cy.end - cy.start) + 0.1;
+    const fl = ac.createBiquadFilter(), g = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = curve(3);
+    fl.type = 'lowpass'; fl.frequency.value = 260; fl.Q.value = 3;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.08);
+    g.gain.setValueAtTime(0.09, t + d - 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.1);
+    fl.connect(sh); sh.connect(g); g.connect(J.mix);
+    [-7, 7].forEach(c => { const o = osc('sawtooth', root); o.detune.value = c; o.connect(fl); o.start(t); o.stop(t + d + 0.12); });
+    const hi = osc('sine', root * 6), hg = ac.createGain(), tr = osc('sine', 0.7), tg = ac.createGain();
+    hg.gain.value = 0.012; tg.gain.value = 0.01; tr.connect(tg); tg.connect(hg.gain);
+    hi.connect(hg); hg.connect(J.syn); [hi, tr].forEach(o => { o.start(t); o.stop(t + d + 0.12); });
   }
   function nextAfter(list, i, steps) { for (const x of list) if (x > i) return x - i; return list.length ? list[0] + steps - i : steps; }
 
@@ -364,7 +440,8 @@ window.DT = window.DT || {};
       J.lfo.frequency.setValueAtTime(1 / Math.max(1.5, len * 2), t);
       J.send.gain.setValueAtTime(has('kettle') ? 0.55 : 0.3, t);
     }
-    if (!cy.brk || cy.brkL !== lvl) { cy.brk = buildBreak(p, sub, lvl, cy.c); cy.brkL = lvl; cy.units = unitsOf(p, sub); }
+    if (!cy.brk || cy.brkL !== lvl) { cy.brk = buildBreak(p, sub, lvl, cy.c, cy.build); cy.brkL = lvl; cy.units = unitsOf(p, sub); }
+    buildAndDrop(cy, i, t, J, ch.root); if (lvl >= 2) drone(cy, i, t, J, hz(38));
     const units = cy.units, U = units.length;
     const unitAt = s => { for (let u = U - 1; u >= 0; u--) if (s >= units[u][0]) return u; return 0; };
     for (let j = 0; j < sub; j++) {
@@ -472,15 +549,19 @@ window.DT = window.DT || {};
       J.send.gain.setValueAtTime(0.45, t);
     }
     if (!cy.units) cy.units = unitsOf(p, sub);
+    buildAndDrop(cy, i, t, J, ch.root); if (lvl >= 1) drone(cy, i, t, J, hz(38));
+    if (cy.build && !cy.roll) { cy.roll = Array.from({ length: n }, () => []); addRoll(cy.roll, n); }
+    const roll = cy.roll;
     const units = cy.units, U = units.length;
     const unitAt = s => { for (let u = U - 1; u >= 0; u--) if (s >= units[u][0]) return u; return 0; };
     for (let j = 0; j < sub; j++) {
       const tt = t + j * ss, s = i * sub + j, u = unitAt(s), [, m] = units[u], pos = s - units[u][0];
       const swell = 0.6 + 0.4 * (s / n); // hats build across each cycle
       // Kick on every beat, the meter's own beats, with a sub tail.
-      if (pos === 0) { V.jkick(tt, 1, J.drums); JV.boom(tt, 0.35, J.mix, 46, Math.min(0.5, m * ss)); }
+      if (pos === 0 && !p.kit) { V.jkick(tt, 1, J.drums); JV.boom(tt, 0.35, J.mix, 46, Math.min(0.5, m * ss)); }
       // Clap on the backbeats.
-      if (pos === 0 && U > 1 && u > 0 && (U - 1 - u) % 2 === 0) TV.clap(tt, 0.9, J.drums);
+      if (pos === 0 && !p.kit && U > 1 && u > 0 && (U - 1 - u) % 2 === 0) TV.clap(tt, 0.9, J.drums);
+      if (roll) for (const [k, v] of roll[s]) { if (k === 's') TV.clap(tt, v, J.drums); else if (k === 'r' && ss > 0.07) TV.clap(tt + ss / 2, 0.4, J.drums); }
       // Hats: every sixteenth, an open hat on the offbeat, then rolls and ratchets as the band joins.
       const off = pos === Math.floor(m / 2);
       TV.hat(tt, (off ? 1 : pos % 2 ? 0.55 : 0.75) * swell, J.drums, off ? 0.13 : 0.022);
@@ -540,7 +621,8 @@ window.DT = window.DT || {};
       // In the jungle the band ducks under your thumb for a moment, so every tap cuts through.
       if (bus && bus._j) { const g = bus._j.mix.gain; g.cancelScheduledValues(t); g.setValueAtTime(bus._j.base * 0.5, t); g.setTargetAtTime(bus._j.base, t + 0.03, 0.06); }
     },
-    guide(l, t, v, out) { (l ? V.fridge : V.drip)(t, v, out || master); },
+    // The house's guide. Drum patterns (kit) are guided by the boiler's thump and a cupboard's snap instead.
+    guide(l, t, v, out, kit) { (kit ? (l ? V.kick : V.chop) : l ? V.fridge : V.drip)(t, v, out || master); },
     bandStep(list, cy, i, t, out) {
       if (!list || !list.length) return;
       if (this.style === 'jungle') return jungleStep(list, cy, i, t, out);

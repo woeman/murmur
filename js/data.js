@@ -79,7 +79,27 @@ window.DT = window.DT || {};
   ];
 
   // Leak: falling-note tracks. Each section repeats its pattern for `cycles`; `band` lists who plays along.
+  // Drum patterns: sixteen sixteenths to a bar. Right thumb is the kick (R), left thumb the snare (L).
+  const kit = (R, L, sd, q) => ({ steps: 16, R, L, sd, q: q || '4/4', kit: true });
   const TRACKS = [
+    { name: 'Boiler room', level: 'Gentle', desc: 'Classic drum and bass. Kick on the right, snare on the left, then the two-step.', sections: [
+      { p: kit([0, 8], [], 0.1), cycles: 4, band: [], say: 'The boiler thumps. Right thumb, on one and three.' },
+      { p: kit([0, 8], [4, 12], 0.1), cycles: 6, band: ['chimes'], say: 'A cupboard snaps on two and four. Left thumb.' },
+      { p: kit([0, 10], [4, 12], 0.1), cycles: 8, band: ['chimes', 'pipes'], say: 'The two-step: the second kick slips late.' },
+      { p: kit([0, 10], [4, 12], 0.1), cycles: 8, band: ['chimes', 'pipes', 'kettle'], say: 'Hold it. Everything joins.' }
+    ] },
+    { name: 'Two-step', level: 'Steady', desc: 'Faster. Double kicks and ghost snares on the two-step.', sections: [
+      { p: kit([0, 10], [4, 12], 0.094), cycles: 4, band: ['pipes'], say: 'The two-step, a little faster.' },
+      { p: kit([0, 2, 10], [4, 12], 0.094), cycles: 8, band: ['pipes', 'chimes'], say: 'A double kick up front.' },
+      { p: kit([0, 10], [4, 7, 12], 0.094), cycles: 8, band: ['pipes', 'chimes', 'kettle'], say: 'A ghost snare before the half.' },
+      { p: kit([0, 2, 10], [4, 9, 12], 0.094), cycles: 8, band: ['pipes', 'chimes', 'kettle', 'guitar'], say: 'Both at once. Stay on it.' }
+    ] },
+    { name: 'Amen chops', level: 'Hard', desc: 'Full speed. Chopped breaks, rolling kicks, snares everywhere.', sections: [
+      { p: kit([0, 2, 10], [4, 7, 9, 12, 15], 0.088), cycles: 8, band: ['pipes', 'chimes'], say: 'The old break, near enough.' },
+      { p: kit([0, 6, 10], [4, 12], 0.088), cycles: 8, band: ['pipes', 'chimes', 'kettle'], say: 'Rolling: a kick on the and.' },
+      { p: kit([0, 3, 10], [4, 8, 12, 14], 0.088), cycles: 8, band: ['pipes', 'chimes', 'kettle', 'guitar'], say: 'Chopped. The snare doubles up.' },
+      { p: kit([0, 2, 10], [4, 7, 9, 12, 15], 0.088), cycles: 8, band: ['pipes', 'chimes', 'kettle', 'guitar'], say: 'Back to the break. Bring it home.' }
+    ] },
     { name: 'Drip, drip', level: 'Gentle', desc: 'Steady pulses, then 3 against 2. The pipes and chimes come in as you go.', sections: [
       { p: { steps: 4, L: range(4), R: [], sd: 0.42, q: '4' }, cycles: 6, band: [], say: 'The tap starts. Left thumb only.' },
       { p: { steps: 4, L: range(4), R: [0], sd: 0.42, q: '4 : 1' }, cycles: 6, band: ['pipes'], say: 'The fridge hums on one. The pipes come in.' },

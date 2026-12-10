@@ -818,6 +818,51 @@ window.DT = window.DT || {};
     if (has('guitar') && DT.u.accentAt(p, i)) TV.metal(t, 0.07, J.syn, ch.root * 4);
   }
 
+  /* ---------- Loops ---------- */
+  // One note of a part in Loops. The same voice plays your thumb and, once locked, the loop, so a locked part
+  // sounds just like you did. l: 1 = right thumb, 0 = left. k picks the note for keys and lead. d is how long it rings.
+  const midiOf = f => Math.round(69 + 12 * Math.log2(f / 440));
+  function loopNote(inst, l, t, v, out, ch, k, d) {
+    const r = ch.rm || midiOf(ch.root), run = ch.run, top = run.length - 1;
+    if (inst === 'drums') {
+      if (l) { V.jkick(t, v, out); JV.boom(t, v * 0.4, out, 49, 0.35); } else V.jsnare(t, v * 0.9, out, 0.16);
+    } else if (inst === 'bass') {
+      if (l) JV.fbass(t, v * 0.5, out, hz(r), Math.max(0.12, d), 'root');
+      else JV.fbass(t, v * 0.45, out, hz(r + 12), Math.max(0.1, Math.min(d, 0.3)), 'pop');
+    } else if (inst === 'keys') {
+      const K = KEYS[DT.sound.keys] || KEYS.rhodes, len = Math.max(0.15, Math.min(d, 0.6));
+      if (l) ch.voice.forEach(f => K(t, v * 0.09, out, f, len));
+      else ch.voice.slice(-2).forEach(f => K(t, v * 0.1, out, f * 2, len));
+    } else if (inst === 'lead') {
+      JV.lead(t, v * 0.12, out, run[Math.max(0, Math.min(top, k == null ? 0 : k))], Math.max(0.12, Math.min(d * 0.95, 0.9)));
+    }
+  }
+  // Each step of Loops: the house's quiet ticking, a low drone, the parts you have locked, and the build and drop
+  // between scenes. parts: [{ inst, p, nR, nL, v }] where p is that part's pattern.
+  function loopStep(parts, cy, i, t, out) {
+    const p = cy.p, J = jfx(out), ch = jchord(p, cy.c);
+    if (i === 0) {
+      curCh = ch;
+      if (J.base !== 0.3) { J.base = 0.3; J.mix.gain.setValueAtTime(0.3, t); }
+      J.dly.delayTime.setTargetAtTime(Math.min(1.2, cy.sd * 3), t, 0.2);
+      J.send.gain.setValueAtTime(0.25, t);
+      drone(cy, i, t, J, hz(38), parts.length >= 3);
+      if (cy.lock) { crash(t, 0.55, J.mix, 1.6); JV.boom(t, 0.5, J.mix, 49, 0.6); }
+    }
+    buildAndDrop(cy, i, t, J, ch.root);
+    const beat = cy.beats && cy.beats.includes(i);
+    V.jhat(t, beat ? 0.75 : i % 2 ? 0.35 : 0.5, J.drums, 0.03);
+    if (i % 2 === 1 && cy.sd > 0.07) noiseHit(t, 0.05, J.perc, 6500, 1.2, 0.04, 'bandpass');
+    for (const pt of parts) {
+      const q = pt.p, steps = q.steps;
+      [q.L, q.R].forEach((list, l) => {
+        const k = list.indexOf(i); if (k < 0) return;
+        const notes = l ? pt.nR : pt.nL, d = nextAfter(list, i, steps) * cy.sd;
+        loopNote(pt.inst, l, t, pt.v || 0.85, out, ch, notes ? notes[k % notes.length] : null, d);
+      });
+    }
+  }
+
   DT.sound = {
     style: 'jungle',
     prog: 'rotation',
@@ -833,6 +878,9 @@ window.DT = window.DT || {};
     keyNames: { rhodes: 'Rhodes', wurli: 'Wurli', dx: 'FM piano' },
     // For the keyboard demos: play one key voice.
     key(name, t, v, out, f, d) { KEYS[name](t, v, out || master, f, d); },
+    loopStep,
+    // Your thumb in Loops: the part's own voice, on the house's current chord.
+    loopTap(inst, l, t, k, d) { loopNote(inst, l, t, 0.9, master, curCh || jchord({ steps: 16 }, 0), k, d); },
     breakFor: buildBreak, // for testing: the drum grid for one cycle
     chordNow: () => curCh,
     init,

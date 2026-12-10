@@ -166,6 +166,27 @@ window.DT = window.DT || {};
     return { prompt: 'Rain on the gutter. How many drops in each cycle of eight?', hint: 'The hum keeps a steady four underneath.', options: ks.map(String), ans,
       p: eu(k, 8, [0, 2, 4, 6], 0.2), explain: 'E(' + k + ', 8) spreads them ' + gaps(euclid(k, 8), 8).join('+') + '.' };
   }
+
+  // Loops: lock in one part at a time; then the house shifts and some parts slip and must be locked again.
+  // Each scene is in sixteenths (eighths for the five). beats = where the hats lean. keep = parts that carry over
+  // from the scene before. For keys and lead, nR and nL pick notes from the chord (0 is the lowest), so the tune follows the chords.
+  const LOOPS = [
+    { name: 'The two-step', q: '4/4', steps: 16, sd: 0.1, beats: [0, 4, 8, 12], keep: [],
+      lines: 'Lock in the drums, then the bass, the keys and a lead. Four clean cycles locks a part.',
+      parts: { drums: { R: [0, 10], L: [4, 12] }, bass: { R: [0, 6, 10], L: [14] }, keys: { R: [3, 11], L: [14] }, lead: { R: [0, 6, 12], L: [9], nR: [2, 1, 0], nL: [4] } } },
+    { name: 'Double kick', q: '4/4', steps: 16, sd: 0.1, beats: [0, 4, 8, 12], keep: ['keys', 'lead'],
+      lines: 'The boiler stutters. The drums and bass have slipped; lock them in again.',
+      parts: { drums: { R: [0, 2, 10], L: [4, 12] }, bass: { R: [0, 2, 10], L: [7, 14] }, keys: { R: [3, 11], L: [14] }, lead: { R: [0, 6, 12], L: [9], nR: [2, 1, 0], nL: [4] } } },
+    { name: 'Seven', q: '7/8', steps: 14, sd: 0.1, beats: [0, 4, 8], keep: [],
+      lines: 'The house tips into seven, cut 2+2+3. Everything slips. Start again from the drums.',
+      parts: { drums: { R: [0, 8], L: [4, 11] }, bass: { R: [0, 8], L: [6, 12] }, keys: { R: [3, 10], L: [13] }, lead: { R: [0, 4, 8], L: [11], nR: [0, 2, 1], nL: [4] } } },
+    { name: 'Seven, turned', q: '7/8', steps: 14, sd: 0.1, beats: [0, 4, 8], keep: ['drums', 'bass'],
+      lines: 'The tune turns over. The keys and lead have slipped.',
+      parts: { drums: { R: [0, 8], L: [4, 11] }, bass: { R: [0, 8], L: [6, 12] }, keys: { R: [2, 6, 10], L: [13] }, lead: { R: [0, 7], L: [3, 11], nR: [3, 1], nL: [4, 2] } } },
+    { name: 'Five', q: '5/4', steps: 10, sd: 0.16, beats: [0, 6], keep: [],
+      lines: 'Five beats, cut 3+2, swung and cool. Everything slips one last time.',
+      parts: { drums: { R: [0, 6], L: [3, 8] }, bass: { R: [0, 6], L: [4, 9] }, keys: { R: [2, 5], L: [8] }, lead: { R: [0, 3, 6], L: [8], nR: [2, 3, 1], nL: [4] } } }
+  ];
   const quiz = () => [
     qCut([[3, 2], [2, 3]], 'The floorboard creaks in fives. How is it cut?'),
     qRatio(['2 : 1', '3 : 2', '4 : 3']),
@@ -178,5 +199,5 @@ window.DT = window.DT || {};
   ];
 
   DT.u = { range, gcd, lcm, even, sum, starts, euclid, gaps, ways, prep, against, meter, accentAt };
-  DT.data = { LOGS, TRACKS, DRIFT, quiz };
+  DT.data = { LOGS, TRACKS, DRIFT, LOOPS, quiz };
 })(window.DT);

@@ -194,6 +194,32 @@ body:has(.printed)::after { display: none; }
 }
 @keyframes match-breathe { from { opacity: .15; } to { opacity: .85; } }
 
+/* Two companion prints flank the 520px playing area on wide screens. */
+.house-prints { display: none; }
+@media (min-width: 960px) and (min-height: 480px) {
+  .house-prints {
+    display: grid;
+    position: fixed;
+    inset: 0;
+    grid-template-columns: minmax(0, 1fr) 520px minmax(0, 1fr);
+    gap: clamp(18px, 2vw, 42px);
+    padding-inline: clamp(14px, 2vw, 48px);
+    place-items: center;
+    pointer-events: none;
+  }
+  .house-prints::before, .house-prints::after {
+    content: "";
+    width: min(100%, 56vh, 680px);
+    aspect-ratio: 2 / 3;
+    background: center / contain no-repeat;
+    box-shadow: 0 8px 26px #080503a6;
+    opacity: .84;
+  }
+  .house-prints::before { background-image: url('../art/drip-collector.webp'); }
+  .house-prints::after { grid-column: 3; background-image: url('../art/rehearsal-nook.webp'); }
+  body:has(#play:not([hidden])) .house-prints { opacity: .72; }
+}
+
 /* The print supplies the house and instruments. Canvas supplies all targets. */
 .leak-print, .leak-flame { display: none; }
 .m-leak .stage { overflow: hidden; border: 1px solid #64513a; background: #1b1711; min-height: 160px; }

@@ -8,7 +8,8 @@
     get(k, d) { try { const v = localStorage.getItem('murmur.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('murmur.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'fair', lv: 'drip', rv: 'fridge', fx: true }, store.get('set', {}));
+  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'fair', lv: 'drip', rv: 'fridge', fx: true, style: 'jungle' }, store.get('set', {}));
+  Snd.style = set.style;
   const saveSet = () => store.set('set', set);
   const done = new Set(store.get('done', []));
   const best = store.get('best', {});
@@ -534,7 +535,7 @@
       const before = this.level;
       if (cy.n && cy.hit / cy.n >= 0.6) this.level = Math.min(6, this.level + 1);
       else if (!cy.taps) this.level = Math.max(0, this.level - 1);
-      if (this.level > before) { const m = { 1: 'Wind chimes join you.', 3: 'The pipes join in.', 5: 'The kettle starts to sing.' }; if (m[this.level]) ui.status(m[this.level]); }
+      if (this.level > before) { const m = Snd.style === 'jungle' ? { 1: 'The cupboards start to rattle.', 3: 'The pipes growl in.', 5: 'The kettle starts to sing.' } : { 1: 'Wind chimes join you.', 3: 'The pipes join in.', 5: 'The kettle starts to sing.' }; if (m[this.level]) ui.status(m[this.level]); }
       else if (this.level < before && this.level === 0) ui.status('Just the house again.');
       this.ui();
     },
@@ -674,6 +675,7 @@
     const seg = (list, cur) => list.map(v => '<button data-v="' + v + '" aria-pressed="' + (cur === v) + '">' + esc(Snd.names[v]) + '</button>').join('');
     $('#oLv').innerHTML = seg(Snd.left, set.lv); $('#oRv').innerHTML = seg(Snd.right, set.rv);
     $$('#oWin button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === set.win));
+    $$('#oStyle button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === set.style));
     $('#oFx').checked = set.fx; $('#oTick').checked = set.ticks; $('#oBuzz').checked = set.buzz; $('#oDelay').value = set.delay; $('#oDv').textContent = set.delay + ' ms';
   }
   function pickVoice(side, e) {
@@ -684,6 +686,7 @@
   $('#oLv').onclick = e => pickVoice('lv', e);
   $('#oRv').onclick = e => pickVoice('rv', e);
   $('#oWin').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.win = b.dataset.w; saveSet(); renderTune(); };
+  $('#oStyle').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.style = Snd.style = b.dataset.s; saveSet(); renderTune(); };
   $('#oTick').onchange = e => { set.ticks = e.target.checked; saveSet(); };
   $('#oFx').onchange = e => { set.fx = e.target.checked; saveSet(); store.set('glassSlow', false); effects(); };
   $('#oBuzz').onchange = e => { set.buzz = e.target.checked; saveSet(); };

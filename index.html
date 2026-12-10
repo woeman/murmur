@@ -30,7 +30,7 @@
   <header class="top"><span class="sp"></span><button class="tb" data-go="info">How to play</button><button class="tb" data-tune>Tune</button></header>
   <div class="matchbox" id="matchbox">
     <img id="sleeve" class="sleeve" src="art/matchbox.webp" alt="" width="760" height="1140" fetchpriority="high">
-    <div class="match-ember" aria-hidden="true"></div>
+    <div class="match-ember" aria-hidden="true"></div><div class="match-sheen" aria-hidden="true"></div><i class="spark s1" aria-hidden="true"></i><i class="spark s2" aria-hidden="true"></i><i class="spark s3" aria-hidden="true"></i>
   <div class="hero" id="hero"><img data-art="home" alt=""><canvas id="heroDial" aria-hidden="true"></canvas></div>
   <h1 class="title">Murmur</h1>
   <nav class="modes" aria-label="Modes">
@@ -144,6 +144,7 @@ hum  x · · x · ·</pre>
   <div class="opt col"><span>Left thumb sound</span><div class="seg" id="oLv"></div></div>
   <div class="opt col"><span>Right thumb sound</span><div class="seg" id="oRv"></div></div>
   <div class="opt col"><span>Timing window</span><div class="seg" id="oWin"><button data-w="tight">Tight</button><button data-w="fair">Fair</button><button data-w="generous">Generous</button></div></div>
+  <label class="opt"><span>Glow, glass and drifting dust<small>Turn off if your phone runs hot or stutters</small></span><input type="checkbox" id="oFx"></label>
   <label class="opt"><span>Faint tick on every pulse</span><input type="checkbox" id="oTick"></label>
   <label class="opt"><span>Buzz on beat one<small>Android phones only</small></span><input type="checkbox" id="oBuzz"></label>
   <div class="opt col"><div class="spread"><span>Ear delay</span><span id="oDv">0 ms</span></div>
@@ -165,6 +166,7 @@ hum  x · · x · ·</pre>
 
 <script src="js/sound.js"></script>
 <script src="js/data.js"></script>
+<script src="js/fx.js"></script>
 <script src="js/app.js"></script>
 <!--/BODY-->
 </body>

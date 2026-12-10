@@ -1,14 +1,14 @@
 /* Murmur: engine, modes and screens. */
 (function () {
   'use strict';
-  const Snd = DT.sound, D = DT.data, U = DT.u, prep = U.prep, range = U.range;
+  const Snd = DT.sound, D = DT.data, FXL = DT.fx, U = DT.u, prep = U.prep, range = U.range;
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const app = $('#app');
   const store = {
     get(k, d) { try { const v = localStorage.getItem('murmur.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('murmur.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'fair', lv: 'drip', rv: 'fridge' }, store.get('set', {}));
+  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'fair', lv: 'drip', rv: 'fridge', fx: true }, store.get('set', {}));
   const saveSet = () => store.set('set', set);
   const done = new Set(store.get('done', []));
   const best = store.get('best', {});
@@ -30,7 +30,7 @@
     },
     centre(r, p, f) { if (r != null) $('#ratio').textContent = r; if (p != null) $('#pips').innerHTML = p; if (f != null) $('#fb').textContent = f; },
     pips(n, k) { return range(n).map(j => '<i class="' + (j < k ? 'on' : '') + '"></i>').join(''); },
-    glow(x) { $('#glow').style.opacity = (0.06 + 0.94 * Math.max(0, Math.min(1, x))).toFixed(3); },
+    glow(x) { FX.glow = Math.max(0, Math.min(1, x)); $('#glow').style.opacity = (0.06 + 0.94 * Math.max(0, Math.min(1, x))).toFixed(3); },
     noise(x) { $('#noise').style.width = Math.max(0, Math.min(1, x)) * 100 + '%'; },
     go(label, on) { const b = $('#go'); b.textContent = label; b.classList.toggle('on', !!on); },
     ctx(label) { const b = $('#mMenu'); b.hidden = !label; b.textContent = label || ''; },
@@ -42,7 +42,7 @@
     const row = (name, s) => name + ' ' + range(p.steps).map(i => (s.has(i) ? 'x' : '·')).join(' ');
     return [p.L.length ? row('drip', p.Ls) : '', p.R.length ? row('hum ', p.Rs) : ''];
   }
-  function flash(l) { const el = l ? $('#padR') : $('#padL'); el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 90); }
+  function flash(l) { const el = l ? $('#padR') : $('#padL'); el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 90); if (FXL && set.fx) { FXL.press(el); FXL.dust.kick(0.2); } }
 
   /* ---------- engine: one transport shared by every mode ---------- */
   let M = null;
@@ -130,51 +130,130 @@
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     return { w: r.width, h: r.height, d };
   }
+  // Lit glass beads, drawn once per colour and size and then stamped. Light comes from the top left.
+  const beadCache = new Map();
+  function bead(c, r, lit, d) {
+    const key = c.join() + r + lit + d;
+    let s = beadCache.get(key); if (s) return s;
+    const pad = r * (lit ? 2.6 : 0.9), size = Math.ceil((r + pad) * 2 * d);
+    s = document.createElement('canvas'); s.width = s.height = size;
+    const x = s.getContext('2d'), m = size / 2; x.scale(d, d);
+    const o = m / d, hx = o - r * 0.38, hy = o - r * 0.42;
+    if (lit) { const halo = x.createRadialGradient(o, o, r * 0.6, o, o, r + pad); halo.addColorStop(0, rgba(c, 0.45)); halo.addColorStop(1, rgba(c, 0)); x.fillStyle = halo; x.beginPath(); x.arc(o, o, r + pad, 0, 7); x.fill(); }
+    x.fillStyle = 'rgba(0,0,0,.55)'; x.beginPath(); x.ellipse(o + r * 0.18, o + r * 0.42, r * 1.02, r * 0.86, 0, 0, 7); x.fill();
+    const g = x.createRadialGradient(hx, hy, r * 0.05, o, o, r);
+    if (lit) { g.addColorStop(0, '#fff8e8'); g.addColorStop(0.35, rgba(c, 1)); g.addColorStop(1, rgba(c.map(v => v * 0.55), 1)); }
+    else { g.addColorStop(0, rgba(c, 0.32)); g.addColorStop(0.45, '#1c1510'); g.addColorStop(1, '#070504'); }
+    x.fillStyle = g; x.beginPath(); x.arc(o, o, r, 0, 7); x.fill();
+    x.strokeStyle = rgba(c, lit ? 1 : 0.85); x.lineWidth = 1.5; x.stroke();
+    x.fillStyle = lit ? 'rgba(255,255,255,.85)' : 'rgba(255,244,220,.5)';
+    x.beginPath(); x.ellipse(hx, hy, r * 0.3, r * 0.2, -0.6, 0, 7); x.fill();
+    beadCache.set(key, s); if (beadCache.size > 40) beadCache.delete(beadCache.keys().next().value);
+    return s;
+  }
+  function stamp(x, s, a, b, d, k) { const z = (s.width / d) * (k || 1); x.drawImage(s, a - z / 2, b - z / 2, z, z); }
+  // The recessed dial face and its bezel change only when the canvas does, so they are cached too.
+  let faceC = null, faceK = '';
+  function face(w, h, d, cx, cy, R) {
+    const key = w + 'x' + h + 'x' + d;
+    if (faceK === key) return faceC;
+    faceK = key; faceC = faceC || document.createElement('canvas');
+    faceC.width = Math.round(w * d); faceC.height = Math.round(h * d);
+    const x = faceC.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0);
+    const well = x.createRadialGradient(cx, cy - R * 0.35, R * 0.1, cx, cy, R + 6);
+    well.addColorStop(0, 'rgba(42,31,20,.55)'); well.addColorStop(0.75, 'rgba(16,12,8,.5)'); well.addColorStop(1, 'rgba(0,0,0,.65)');
+    x.fillStyle = well; x.beginPath(); x.arc(cx, cy, R + 6, 0, 7); x.fill();
+    const rim = x.createLinearGradient(0, cy - R, 0, cy + R);
+    rim.addColorStop(0, 'rgba(240,222,190,.30)'); rim.addColorStop(0.5, 'rgba(120,96,66,.16)'); rim.addColorStop(1, 'rgba(0,0,0,.7)');
+    x.strokeStyle = rim; x.lineWidth = 4; x.beginPath(); x.arc(cx, cy, R + 8, 0, 7); x.stroke();
+    x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 1.5; x.beginPath(); x.arc(cx, cy, R + 5.5, 0, 7); x.stroke();
+    return faceC;
+  }
+  // Sparks thrown off a hit. Seeded from the hit's start time, so no particle state is kept.
+  function sparks(x, a, b, c, k, seed, n, reach) {
+    const e = 1 - (1 - k) * (1 - k);
+    for (let j = 0; j < n; j++) {
+      const r1 = Math.sin(seed * 12.9898 + j * 78.233) * 43758.5453, rnd = r1 - Math.floor(r1);
+      const ang = (j / n) * Math.PI * 2 + rnd * 0.9, dist = reach * e * (0.55 + rnd * 0.6);
+      x.fillStyle = rgba(c, (1 - k) * 0.95);
+      x.fillRect(a + Math.cos(ang) * dist - 1, b + Math.sin(ang) * dist - 1 + k * k * 10, 2, 2);
+    }
+  }
+  const FX = { shake: 0, glow: 0 };
   function drawDial(x, w, h, d, p, fr, cd, o) {
     o = o || {};
     x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h);
     if (!p || w < 10) return; prep(p);
     const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 14, both = p.R.length > 0, rad = [R * 0.84, R * 0.58], dr = p.steps > 30 ? 4.5 : 6, TAU = Math.PI * 2;
+    if (R < 12) return;
+    if (FX.shake > 0 && o.now) { const s = FX.shake * 2.5; x.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s); }
+    x.drawImage(face(w, h, d, cx, cy, R), 0, 0, w, h);
     const pt = (f, r) => [cx + Math.cos(-Math.PI / 2 + f * TAU) * r, cy + Math.sin(-Math.PI / 2 + f * TAU) * r];
     const cur = fr >= 0 ? Math.floor(fr * p.steps + 1e-6) : -1;
+    // Beat one lights the bezel, so the cycle can be felt as well as seen.
+    if (fr >= 0) { const k = 1 - (fr * cd) / 0.35; if (k > 0) { x.strokeStyle = rgba(COL[0], 0.5 * k * k); x.lineWidth = 3; x.beginPath(); x.arc(cx, cy, R + 8, 0, 7); x.stroke(); } }
+    // Engraved pulse notches: a dark pit with a lit lower lip.
+    const nr = p.steps > 32 ? 1.4 : 2;
     for (let i = 0; i < p.steps; i++) {
       const [a, b] = pt(i / p.steps, R);
-      x.fillStyle = i === cur ? rgba(COL[1], 0.9) : rgba(COL[1], 0.2);
-      x.beginPath(); x.arc(a, b, p.steps > 32 ? 1.4 : 2, 0, 7); x.fill();
+      x.fillStyle = 'rgba(0,0,0,.7)'; x.beginPath(); x.arc(a, b - 0.6, nr + 0.5, 0, 7); x.fill();
+      x.fillStyle = i === cur ? rgba(COL[1], 0.95) : rgba(COL[1], 0.24); x.beginPath(); x.arc(a, b + 0.4, nr, 0, 7); x.fill();
     }
     x.lineWidth = 1;
-    for (let l = 0; l < (both ? 2 : 1); l++) { x.strokeStyle = rgba(COL[1], 0.07); x.beginPath(); x.arc(cx, cy, rad[l], 0, 7); x.stroke(); }
+    for (let l = 0; l < (both ? 2 : 1); l++) {
+      x.strokeStyle = 'rgba(0,0,0,.45)'; x.beginPath(); x.arc(cx, cy - 0.8, rad[l], 0, 7); x.stroke();
+      x.strokeStyle = rgba(COL[1], 0.08); x.beginPath(); x.arc(cx, cy + 0.6, rad[l], 0, 7); x.stroke();
+    }
     if (!o.hide) {
       [p.L, p.R].forEach((list, l) => {
         if (list.length < 2) return;
-        x.strokeStyle = rgba(COL[l], l ? 0.3 : 0.38); x.lineWidth = 1.2; x.beginPath();
+        x.beginPath();
         list.forEach((s, k) => { const [a, b] = pt(s / p.steps, rad[l]); if (k) x.lineTo(a, b); else x.moveTo(a, b); });
-        x.closePath(); x.stroke();
+        x.closePath();
+        x.strokeStyle = rgba(COL[l], 0.07); x.lineWidth = 5; x.stroke();
+        x.strokeStyle = rgba(COL[l], l ? 0.32 : 0.42); x.lineWidth = 1.2; x.stroke();
       });
     }
     if (fr >= 0) {
+      const ang = -Math.PI / 2 + fr * TAU, trail = 0.55;
+      if (x.createConicGradient) {
+        const cg = x.createConicGradient(ang - trail, cx, cy);
+        cg.addColorStop(0, rgba(COL[1], 0)); cg.addColorStop(trail / TAU, rgba(COL[1], 0.11)); cg.addColorStop(trail / TAU + 0.001, rgba(COL[1], 0)); cg.addColorStop(1, rgba(COL[1], 0));
+        x.fillStyle = cg; x.beginPath(); x.moveTo(cx, cy); x.arc(cx, cy, R + 2, ang - trail, ang); x.closePath(); x.fill();
+      }
       const [a, b] = pt(fr, 40), [c2, d2] = pt(fr, R + 8);
-      x.strokeStyle = rgba(COL[1], 0.5); x.lineWidth = 1.25; x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d2); x.stroke();
+      x.strokeStyle = rgba(COL[1], 0.12); x.lineWidth = 4; x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d2); x.stroke();
+      x.strokeStyle = rgba(COL[1], 0.6); x.lineWidth = 1.25; x.stroke();
+      x.fillStyle = rgba(COL[1], 0.9); x.beginPath(); x.arc(c2, d2, 2, 0, 7); x.fill();
     }
     if (!o.hide) {
       [p.L, p.R].forEach((list, l) => list.forEach(s => {
         const [a, b] = pt(s / p.steps, rad[l]);
-        const since = fr < 0 ? 9 : ((fr - s / p.steps + 1) % 1) * cd, lit = since < 0.15;
-        if (lit) { x.fillStyle = rgba(COL[l], 0.18 * (1 - since / 0.15)); x.beginPath(); x.arc(a, b, dr * 2.6, 0, 7); x.fill(); }
-        x.fillStyle = lit ? rgba(COL[l], 1) : '#0d0a07'; x.strokeStyle = rgba(COL[l], 0.85); x.lineWidth = 1.5;
-        x.beginPath(); x.arc(a, b, dr, 0, 7); x.fill(); x.stroke();
+        const since = fr < 0 ? 9 : ((fr - s / p.steps + 1) % 1) * cd, lit = since < 0.18;
+        stamp(x, bead(COL[l], dr, false, d), a, b, d);
+        if (lit) {
+          const k = since / 0.18; x.globalAlpha = 1 - k * k;
+          stamp(x, bead(COL[l], dr, true, d), a, b, d, 1 + 0.35 * (1 - k));
+          x.globalAlpha = 1;
+        }
       }));
     }
     if (o.fx) {
       for (const f of o.fx) {
         const k = (o.now - f.t0) / 600; if (k > 1) continue;
         const r = rad[f.l] || rad[0];
-        if (f.k === 'stray') { const [a, b] = pt(f.fr, r); x.fillStyle = rgba(o.soft ? COL[1] : RED, (1 - k) * (o.soft ? 0.5 : 1)); x.beginPath(); x.arc(a, b, 3.5, 0, 7); x.fill(); continue; }
+        if (f.k === 'stray') {
+          const [a, b] = pt(f.fr, r), c = o.soft ? COL[1] : RED;
+          x.fillStyle = rgba(c, (1 - k) * (o.soft ? 0.5 : 1)); x.beginPath(); x.arc(a, b, 3.5, 0, 7); x.fill();
+          if (!o.soft) for (let j = 0; j < 4; j++) { x.fillRect(a + (Math.random() - 0.5) * 18, b + (Math.random() - 0.5) * 18, 2, 1); }
+          continue;
+        }
         if (f.i == null || f.i >= p.steps) continue;
         const [a, b] = pt(f.i / p.steps, r);
         x.lineWidth = f.k === 'tight' ? 2 : 1.4;
         x.strokeStyle = f.k === 'miss' ? rgba(RED, 1 - k) : rgba(COL[f.l], 1 - k);
         x.beginPath(); x.arc(a, b, dr + 3 + k * (f.k === 'miss' ? 6 : 16), 0, 7); x.stroke();
+        if (f.k !== 'miss') sparks(x, a, b, COL[f.l], k, f.t0, f.k === 'tight' ? 12 : 7, f.k === 'tight' ? 30 : 20);
       }
     }
   }
@@ -227,6 +306,10 @@
       return;
     }
     for (const cy of E.cycles.values()) {
+      for (let i = 1; i < cy.p.steps; i++) {
+        const dp = depthAt(cy.start + i * cy.sd - tt);
+        if (dp > 0 && dp < 1) line((w - widthAt(dp)) / 2 + 6, (w + widthAt(dp)) / 2 - 6, top + dp * span, 'rgba(146,115,72,' + (0.05 + 0.13 * dp).toFixed(3) + ')', 1);
+      }
       const depth = depthAt(cy.start - tt);
       if (depth > 0 && depth < 1) line((w - widthAt(depth)) / 2, (w + widthAt(depth)) / 2, top + depth * span, '#584733', 1);
     }
@@ -243,14 +326,26 @@
       x.strokeStyle = f.k === 'miss' ? rgba(RED, 1 - k) : rgba(COL[f.l], 1 - k); x.lineWidth = f.k === 'tight' ? 2.5 : 1.5;
       x.beginPath(); x.arc(cxL, hitY, 14 + k * 26, 0, 7); x.stroke();
       if (f.k === 'tight') { x.beginPath(); x.arc(cxL, hitY, 8 + k * 14, 0, 7); x.stroke(); }
+      if (f.k !== 'miss') sparks(x, cxL, hitY - 4, COL[f.l], k, f.t0, f.k === 'tight' ? 14 : 8, f.k === 'tight' ? 44 : 28);
     }
   }
   function drawNote(x, l, cxL, y, a, lw, missed) {
-    const c = missed ? RED : COL[l];
+    const c = missed ? RED : COL[l], dk = c.map(v => v * 0.45);
+    // Contact shadow on the board, then a halo, then the lit body with a specular glint.
+    x.fillStyle = 'rgba(0,0,0,' + (0.45 * a).toFixed(3) + ')'; x.beginPath(); x.ellipse(cxL + 3, y + 9, l ? Math.min(34, lw * 0.21) : 10, 3.5, 0, 0, 7); x.fill();
     x.fillStyle = rgba(c, 0.16 * a); x.beginPath(); x.arc(cxL, y - (l ? 0 : 4), 20, 0, 7); x.fill();
-    x.fillStyle = rgba(c, a); x.strokeStyle = rgba(c, a);
-    if (!l) { dropPath(x, cxL, y, 9); x.fill(); }
-    else { const bw = Math.min(70, lw * 0.42); x.beginPath(); x.moveTo(cxL - bw / 2 + 5, y - 5); x.arcTo(cxL + bw / 2, y - 5, cxL + bw / 2, y + 5, 5); x.arcTo(cxL + bw / 2, y + 5, cxL - bw / 2, y + 5, 5); x.arcTo(cxL - bw / 2, y + 5, cxL - bw / 2, y - 5, 5); x.arcTo(cxL - bw / 2, y - 5, cxL + bw / 2, y - 5, 5); x.closePath(); x.fill(); }
+    if (!l) {
+      const g = x.createRadialGradient(cxL - 3, y - 5, 1, cxL, y, 12);
+      g.addColorStop(0, rgba([255, 246, 226], a)); g.addColorStop(0.4, rgba(c, a)); g.addColorStop(1, rgba(dk, a));
+      x.fillStyle = g; dropPath(x, cxL, y, 9); x.fill();
+      x.fillStyle = rgba([255, 250, 240], 0.75 * a); x.beginPath(); x.ellipse(cxL - 3.5, y - 3, 2, 3.2, -0.4, 0, 7); x.fill();
+    } else {
+      const bw = Math.min(70, lw * 0.42), L = cxL - bw / 2;
+      const g = x.createLinearGradient(0, y - 5, 0, y + 5);
+      g.addColorStop(0, rgba([255, 250, 238], a)); g.addColorStop(0.35, rgba(c, a)); g.addColorStop(1, rgba(dk, a));
+      x.fillStyle = g; x.beginPath(); x.moveTo(L + 5, y - 5); x.arcTo(L + bw, y - 5, L + bw, y + 5, 5); x.arcTo(L + bw, y + 5, L, y + 5, 5); x.arcTo(L, y + 5, L, y - 5, 5); x.arcTo(L, y - 5, L + bw, y - 5, 5); x.closePath(); x.fill();
+      x.fillStyle = rgba([255, 255, 255], 0.5 * a); x.fillRect(L + 6, y - 3.5, bw * 0.45, 1.2);
+    }
   }
 
   /* ---------- modes ---------- */
@@ -505,6 +600,8 @@
       M = null; app.className = ''; const s = name === 'info' ? '#info' : '#home'; $(s).hidden = false; $(s).scrollTop = 0;
       if (name !== 'info') { screenName = 'home'; renderHome(); }
     }
+    const shown = $$('.screen').find(sc => !sc.hidden);
+    if (shown && set.fx && !(FXL && FXL.calm.matches)) { shown.classList.toggle('crt-in', false); void shown.offsetWidth; shown.classList.add('crt-in'); }
     if (!fromHash) { const h = HASH[name] || ''; if (location.hash.slice(1) !== h) { skipHash = true; location.hash = h; } }
   }
   let skipHash = false;
@@ -577,7 +674,7 @@
     const seg = (list, cur) => list.map(v => '<button data-v="' + v + '" aria-pressed="' + (cur === v) + '">' + esc(Snd.names[v]) + '</button>').join('');
     $('#oLv').innerHTML = seg(Snd.left, set.lv); $('#oRv').innerHTML = seg(Snd.right, set.rv);
     $$('#oWin button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === set.win));
-    $('#oTick').checked = set.ticks; $('#oBuzz').checked = set.buzz; $('#oDelay').value = set.delay; $('#oDv').textContent = set.delay + ' ms';
+    $('#oFx').checked = set.fx; $('#oTick').checked = set.ticks; $('#oBuzz').checked = set.buzz; $('#oDelay').value = set.delay; $('#oDv').textContent = set.delay + ' ms';
   }
   function pickVoice(side, e) {
     const b = e.target.closest('button'); if (!b) return;
@@ -588,6 +685,7 @@
   $('#oRv').onclick = e => pickVoice('rv', e);
   $('#oWin').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.win = b.dataset.w; saveSet(); renderTune(); };
   $('#oTick').onchange = e => { set.ticks = e.target.checked; saveSet(); };
+  $('#oFx').onchange = e => { set.fx = e.target.checked; saveSet(); store.set('glassSlow', false); effects(); };
   $('#oBuzz').onchange = e => { set.buzz = e.target.checked; saveSet(); };
   $('#oDelay').oninput = e => { set.delay = +e.target.value; $('#oDv').textContent = set.delay + ' ms'; saveSet(); };
   let armed = false;
@@ -665,6 +763,16 @@
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && E.on && M) { halt(); M.ui(); ui.status('Paused while you were away.'); } });
 
+  /* ---------- living effects: glass over the dial, dust, a tilting matchbox ---------- */
+  function effects() {
+    if (!FXL) return;
+    const want = set.fx && !FXL.calm.matches;
+    if (want) FXL.dust.start(); else FXL.dust.stop();
+    if (want && !store.get('glassSlow', false)) FXL.glass.start($('#dial')); else FXL.glass.stop();
+    document.documentElement.classList.toggle('fx', want);
+  }
+  if (FXL) { FXL.tilt.init($('#matchbox')); effects(); }
+
   /* ---------- frame loop ---------- */
   let last = performance.now();
   const hero = $('#heroDial'), hctx = hero.getContext('2d'), cv = $('#dial'), g = cv.getContext('2d');
@@ -678,7 +786,7 @@
         for (const x of E.tg[l]) {
           if (x.hit || x.miss) continue;
           const cy = E.cycles.get(x.c);
-          if (cy && tt > x.t + cy.win[l]) { x.miss = true; if (cy.scoring) { E.fx.push({ k: 'miss', l, i: x.i, t0: now }); if (M.onMiss) M.onMiss(cy, l, x); } }
+          if (cy && tt > x.t + cy.win[l]) { x.miss = true; if (cy.scoring) { E.fx.push({ k: 'miss', l, i: x.i, t0: now }); if (M !== Quiet) FX.shake = 1; if (M.onMiss) M.onMiss(cy, l, x); } }
         }
         E.tg[l] = E.tg[l].filter(x => tt - x.t < 3);
       }
@@ -686,6 +794,7 @@
       if (E.on && E.ending && tt > E.endT + 0.3) { halt(); if (M.onEnd) M.onEnd(); }
     }
     E.fx = E.fx.filter(f => now - f.t0 < 650);
+    FX.shake = Math.max(0, FX.shake - dt * 7);
     if (M && M.frame) M.frame(dt);
     if (screenName === 'home' && !$('#matchbox').classList.contains('printed') && !$('#hero').classList.contains('has-art')) {
       const s = fit(hero); drawDial(hctx, s.w, s.h, s.d, heroP, (now / 4200) % 1, 4.2, {});
@@ -697,7 +806,12 @@
         const p = cy ? cy.p : M.preview(), fr = cy ? Math.max(0, (tt - cy.start) / (cy.end - cy.start)) : -1;
         drawDial(g, s.w, s.h, s.d, p, fr, cy ? cy.end - cy.start : 1, { hide: M.hideTargets && M.hideTargets(), fx: E.fx, now, soft: M === Quiet });
       }
+      if (FXL && FXL.glass.on) {
+        const noise = M === Logs ? (Logs.quiet ? 1 : Logs.noise / 5) : M === Leak ? Math.max(0, (35 - Leak.trust) / 35) * 0.7 : 0;
+        if (!FXL.glass.render({ bloom: 0.9 + 0.9 * FX.glow, noise, sheen: M.view === 'lanes' ? 0 : 1, dt })) store.set('glassSlow', true);
+      }
     }
+    if (FXL) { FXL.dust.frame(dt, FX.glow); FXL.tilt.frame(dt, screenName === 'home' && $('#matchbox').classList.contains('printed')); }
     requestAnimationFrame(frame);
   }
 

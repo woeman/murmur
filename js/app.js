@@ -8,7 +8,9 @@
     get(k, d) { try { const v = localStorage.getItem('murmur.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('murmur.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'fair', lv: 'drip', rv: 'fridge', fx: true, style: 'jungle' }, store.get('set', {}));
+  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'fair', lv: 'chop', rv: 'kick', fx: true, style: 'jungle' }, store.get('set', {}));
+  // Dec 2026: thumbs default to the break snare and the floor thump. Move older saved settings over once.
+  if (!set.v2) { set.lv = 'chop'; set.rv = 'kick'; set.v2 = true; try { localStorage.setItem('murmur.set', JSON.stringify(set)); } catch (e) {} }
   Snd.style = set.style;
   const saveSet = () => store.set('set', set);
   const done = new Set(store.get('done', []));
@@ -85,7 +87,7 @@
       for (const l of [0, 1]) {
         if ((l ? p.Rs : p.Ls).has(i)) {
           const gv = m.guide ? m.guide(cy, l, i) : 1;
-          if (gv > 0) Snd.guide(l, t, gv, E.bus);
+          if (gv > 0) Snd.guide(l, t, gv, E.bus, p.kit);
           E.tg[l].push({ t, c: cy.c, i, hit: false, miss: false });
         }
       }
@@ -430,6 +432,10 @@
     onCycle(cy) {
       cy.si = this.seq[cy.c];
       if (cy.si !== this.si) { this.si = cy.si; const s = this.tr.sections[cy.si]; later(() => ui.status(s.say), cy.start); }
+      // Build up through the last cycle of each section, and drop into the next.
+      const nx = this.seq[cy.c + 1], pv = this.seq[cy.c - 1];
+      cy.build = nx != null && nx !== cy.si && this.tr.sections[nx].band.length > 0;
+      cy.drop = cy.c > 0 && pv !== cy.si && this.tr.sections[cy.si].band.length > 0;
     },
     onStep(cy, i, t) { Snd.bandStep(this.tr.sections[cy.si].band, cy, i, t, E.bus); },
     go() {

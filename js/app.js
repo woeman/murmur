@@ -13,6 +13,7 @@
   if (!set.v2) { set.lv = 'chop'; set.rv = 'kick'; set.v2 = true; }
   if (!set.v3) { set.win = 'generous'; set.v3 = true; } // Dec 2026: a wider default timing window
   try { localStorage.setItem('murmur.set', JSON.stringify(set)); } catch (e) {}
+  if (!Snd.keyNames[set.keys]) set.keys = 'rhodes';
   Snd.style = set.style; Snd.keys = set.keys;
   const saveSet = () => store.set('set', set);
   const done = new Set(store.get('done', []));

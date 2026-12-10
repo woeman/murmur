@@ -216,7 +216,7 @@ window.DT = window.DT || {};
   // An original sax-like line over the vamp, two cycles long: [pulse, MIDI note, length in pulses], in fives.
   const LEAD = [
     [[0, 69, 1.4], [1.5, 72, 0.45], [2, 74, 0.9], [3, 76, 1.8]],
-    [[0, 77, 0.9], [1, 76, 0.45], [1.5, 74, 0.45], [2, 72, 0.9], [3, 69, 0.45], [3.5, 67, 1.3]]
+    [[0, 77, 0.9], [1, 74, 0.45], [1.5, 72, 0.45], [2, 70, 0.9], [3, 69, 0.45], [3.5, 67, 1.3]]
   ];
   const isFive = p => p.steps === 5 || p.steps === 10;
   let curCh = null; // the jungle band's current chord, so pitched thumbs fit it
@@ -288,26 +288,6 @@ window.DT = window.DT || {};
         mg.gain.setValueAtTime(depth, t); mg.gain.exponentialRampToValueAtTime(Math.max(1, depth * 0.03), t + fall);
         m.connect(mg); mg.connect(c.frequency); c.connect(g); c.start(t); m.start(t); c.stop(t + d + 0.45); m.stop(t + d + 0.45);
       });
-    },
-    // Organ: drawbars at 16', 8', 4' and 2 2/3', a key click, and a spinning-speaker wobble.
-    organ(t, v, out, f, d) {
-      const g = ac.createGain(), trem = osc('sine', 6.2), tg = ac.createGain();
-      tg.gain.value = v * 0.25; trem.connect(tg); tg.connect(g.gain);
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v * 0.6, t + 0.008); g.gain.setValueAtTime(v * 0.6, t + d); g.gain.linearRampToValueAtTime(0.0001, t + d + 0.04);
-      g.connect(out);
-      [[0.5, 0.5], [1, 0.6], [2, 0.35], [3, 0.25]].forEach(([r, a]) => { const o = osc('sine', f * r), og = ac.createGain(); og.gain.value = a; o.connect(og); og.connect(g); o.start(t); o.stop(t + d + 0.05); });
-      trem.start(t); trem.stop(t + d + 0.05);
-      noiseHit(t, v * 0.2, out, 3000, 1, 0.006, 'bandpass');
-    },
-    // Analog poly: two detuned saws through a lowpass that opens and closes, with a chorus-like wobble.
-    juno(t, v, out, f, d) {
-      const fl = ac.createBiquadFilter(), g = ac.createGain(), ch = osc('sine', 0.6), cg = ac.createGain();
-      fl.type = 'lowpass'; fl.Q.value = 3; fl.frequency.setValueAtTime(f * 2, t); fl.frequency.linearRampToValueAtTime(f * 7, t + 0.05); fl.frequency.exponentialRampToValueAtTime(f * 2.5, t + d);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 0.6, t + 0.01); g.gain.setValueAtTime(v * 0.5, t + d); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.25);
-      cg.gain.value = 9; ch.connect(cg);
-      fl.connect(g); g.connect(out);
-      [-8, 8].forEach(c => { const s = osc('sawtooth', f); s.detune.value = c; cg.connect(s.detune); s.connect(fl); s.start(t); s.stop(t + d + 0.3); });
-      ch.start(t); ch.stop(t + d + 0.3);
     }
   };
 
@@ -698,7 +678,7 @@ window.DT = window.DT || {};
   DT.sound = {
     style: 'jungle',
     keys: 'rhodes',
-    keyNames: { rhodes: 'Rhodes', wurli: 'Wurli', dx: 'FM piano', organ: 'Organ', juno: 'Analog poly' },
+    keyNames: { rhodes: 'Rhodes', wurli: 'Wurli', dx: 'FM piano' },
     // For the keyboard demos: play one key voice.
     key(name, t, v, out, f, d) { KEYS[name](t, v, out || master, f, d); },
     breakFor: buildBreak, // for testing: the drum grid for one cycle

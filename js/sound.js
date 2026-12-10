@@ -484,17 +484,37 @@ window.DT = window.DT || {};
       of.type = 'lowpass'; of.frequency.setValueAtTime(400, t); of.frequency.exponentialRampToValueAtTime(5000, t + len);
       og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.12, t + len);
       o.connect(of); of.connect(og); og.connect(J.mix); o.start(t); o.stop(t + len);
-      // A cymbal swells, and ride bell hits speed up: quarters, then eighths, then sixteenths.
+      // A cymbal swells into the drop. (The ride hits that speed up are played on the grid in the step loop.)
       swell(t + len * 0.4, len * 0.6, J.mix);
-      for (let k = 0, n = 16; k < n; k++) { const at = t + len * (1 - Math.pow(1 - k / n, 1.6)); JV.ride(at, 0.4 + 0.6 * (k / n), J.perc); }
       // Thin the low end out as it climbs.
       J.hp.frequency.setValueAtTime(20, t); J.hp.frequency.exponentialRampToValueAtTime(700, t + len * 0.97);
     }
+    // The long rise: a slow whoosh across several cycles. Each cycle carries its slice, from rise0 to rise1 (0 to 1).
+    if (cy.rise1 != null) {
+      const f = r => 180 * Math.pow(50, r), v = r => 0.02 + 0.3 * r * r;
+      const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+      s.buffer = nb; s.loop = true; fl.type = 'bandpass'; fl.Q.value = 1.6;
+      fl.frequency.setValueAtTime(f(cy.rise0), t); fl.frequency.exponentialRampToValueAtTime(f(cy.rise1), t + len);
+      g.gain.setValueAtTime(v(cy.rise0), t); g.gain.linearRampToValueAtTime(v(cy.rise1), t + len);
+      s.connect(fl); fl.connect(g); g.connect(J.mix); s.start(t); s.stop(t + len + 0.005);
+      // The synth filter closes down as it rises, so the breakthrough opens everything at once.
+      J.lp.frequency.setTargetAtTime(1500 - 900 * cy.rise1, t, len / 2);
+    }
     if (cy.drop) {
       J.hp.frequency.cancelScheduledValues(t); J.hp.frequency.setValueAtTime(20, t);
+      J.lp.frequency.cancelScheduledValues(t); J.lp.frequency.setValueAtTime(3200, t); J.lp.frequency.setTargetAtTime(1500, t + len, len);
       JV.boom(t, 0.5, J.mix, root / 2 > 30 ? root / 2 : root, 1.4);
       hoover(t, J, root * 4, 0.9);
       crash(t, 0.5, J.mix, 2.4);
+      if (cy.big) {
+        // The breakthrough: a second crash, a downward whoosh, and the choir on the chord.
+        crash(t, 0.22, J.mix, 3.2);
+        const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+        s.buffer = nb; s.loop = true; fl.type = 'bandpass'; fl.Q.value = 1.2;
+        fl.frequency.setValueAtTime(9000, t); fl.frequency.exponentialRampToValueAtTime(200, t + 1.6);
+        g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+        s.connect(fl); fl.connect(g); g.connect(J.mix); s.start(t); s.stop(t + 1.62);
+      }
     }
   }
   // Heat from your combo opens the synth filter and pushes the drums harder.
@@ -622,11 +642,17 @@ window.DT = window.DT || {};
         else if (k === 'c') JV.clave(tt, v * (lvl >= 2 ? 1 : 0.7), J.perc);
         else if (k === 't') JV.timbale(tt, v, J.perc, x);
       }
+      // Soft cymbals through the rise, on the grid: quarters, then eighths, then sixteenths, getting louder.
+      if (cy.rise1 != null || cy.build) {
+        const r = cy.rise1 != null ? cy.rise0 + (cy.rise1 - cy.rise0) * (s / (p.steps * sub)) : 0.5 + 0.5 * (s / (p.steps * sub));
+        const every = r < 0.35 ? 4 : r < 0.7 ? 2 : 1;
+        if ((s % every === 0) && (m >= 4 || pos === 0 || every === 1)) JV.ride(tt, 0.15 + 0.6 * r, J.perc);
+      }
       // Guitar brings the 808 cowbell, on every beat and the odd pickup.
       if (has('guitar') && (pos === 0 || (m >= 4 && pos === 3 && hash(cy.c, u) < 0.4))) JV.bell(tt, pos === 0 ? (u === 0 ? 1 : 0.75) : 0.5, J.perc);
       // Pipes: a funky bass that plays around the keys. It takes the downbeats and the "and"s the montuno leaves,
       // pops the octave, ghosts dead notes, and walks chromatically into the next chord.
-      if (has('pipes')) {
+      if (has('pipes') && !cy.build) {
         const r = ch.rm || 38, seven = /maj/.test(ch.name) ? 11 : /6/.test(ch.name) && !/7/.test(ch.name) ? 9 : 10, five = /b5/.test(ch.name) ? 6 : 7;
         const nr = nx.rm || 38, last = s === p.steps * sub - 1, len = Math.max(0.08, ss * 1.6), hv = hash(s, cy.c);
         if (last && sub * p.steps > 2) BASS(tt, 0.32, J.mix, hz(nr + (hv < 0.5 ? -1 : 1)), ss * 0.9, 'note');
@@ -643,7 +669,7 @@ window.DT = window.DT || {};
         const K = KEYS[DT.sound.keys] || KEYS.dx;
         const vo = ch.voice.map(f => f * 2).sort((x, y) => x - y);
         for (let k = 0; k < cy.c % 3; k++) vo.push(vo.shift() * 2); // first, second inversion
-        const run = ch.run, style = Math.floor(hash(cy.c >> 1, 17) * 4);
+        const run = ch.run, style = cy.rise1 != null || cy.build ? 2 : Math.floor(hash(cy.c >> 1, 17) * 4);
         const beat = pos === 0, and = m >= 4 && pos === 2, onGrid = beat || and;
         const fill = cy.c % 4 === 3 && !cy.build && u === U - 1 && U > 1, land = cy.c % 4 === 0 && cy.c > 0 && s === 0;
         const chordAt = (v, d) => vo.forEach(f => K(tt, v, J.keys, f, d));

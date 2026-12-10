@@ -445,6 +445,11 @@
       const nx = this.seq[cy.c + 1], pv = this.seq[cy.c - 1];
       cy.build = nx != null && nx !== cy.si && this.tr.sections[nx].band.length > 0;
       cy.drop = cy.c > 0 && pv !== cy.si && this.tr.sections[cy.si].band.length > 0;
+      // A long rise over the last few cycles of a section (up to four, at most half the section), into a big breakthrough.
+      let rem = 0; while (this.seq[cy.c + rem + 1] === cy.si) rem++;
+      const after = this.seq[cy.c + rem + 1], span = Math.min(4, Math.floor(this.tr.sections[cy.si].cycles / 2));
+      if (after != null && this.tr.sections[after].band.length > 0 && span >= 2 && rem < span) { cy.rise0 = (span - 1 - rem) / span; cy.rise1 = (span - rem) / span; }
+      if (cy.drop) { const ps = this.tr.sections[pv]; cy.big = !!ps && Math.floor(ps.cycles / 2) >= 2 && ps.band.length > 0; }
       // The band heats up with your combo: more hats, a brighter filter, harder drums.
       cy.heat = Math.min(1, this.combo / 24);
     },

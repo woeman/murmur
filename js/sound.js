@@ -375,7 +375,8 @@ window.DT = window.DT || {};
     if (lvl >= 3 && c % 8 === 6 && U > 2) { const [at, m] = units[1]; for (let j = 0; j < m; j++) hits[at + j] = hits[at + j].filter(h => h[0] === 'h' || h[0] === 'c'); }
     if (build) addRoll(hits, n);
     // In a drum pattern your thumbs are the kick and snare, so the band leaves those to you.
-    if (p.kit) hits.forEach((h, k) => { hits[k] = h.filter(x => !((x[0] === 'k' || x[0] === 's') && x[1] >= 0.9)); });
+    // Only quiet ghost snares stay, so nothing in the band sounds like a second tap.
+    if (p.kit) hits.forEach((h, k) => { hits[k] = h.filter(x => x[0] !== 'k' && !(x[0] === 's' && x[1] > 0.3)); });
     return hits;
   }
   // Build-up roll over the second half of a cycle: eighths, then sixteenths, then thirty-seconds, getting louder.
@@ -410,15 +411,36 @@ window.DT = window.DT || {};
     if (cy.drop) {
       J.hp.frequency.cancelScheduledValues(t); J.hp.frequency.setValueAtTime(20, t);
       JV.boom(t, 0.7, J.mix, root / 2 > 30 ? root / 2 : root, 1.4);
+      hoover(t, J, root * 4, 0.9);
       noiseHit(t, 0.35, J.mix, 6000, 0.5, 0.4, 'highpass'); // a crash, cut short by the 0.4 s noise buffer
     }
   }
+  // Heat from your combo opens the synth filter and pushes the drums harder.
+  function heatUp(J, t, heat) {
+    J.lp.frequency.setTargetAtTime(1500 + 2200 * heat, t, 0.4);
+    J.drums.gain.setTargetAtTime(0.62 + 0.25 * heat, t, 0.4);
+  }
+  // The rave hoover: a stack of detuned saws that dips in pitch and swoops back up.
+  function hoover(t, J, f, d) {
+    const fl = ac.createBiquadFilter(), g = ac.createGain();
+    fl.type = 'lowpass'; fl.frequency.setValueAtTime(3200, t); fl.frequency.exponentialRampToValueAtTime(900, t + d); fl.Q.value = 2;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.03);
+    g.gain.setValueAtTime(0.08, t + d * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    fl.connect(g); g.connect(J.syn);
+    [-25, -9, 0, 9, 25].forEach(c => {
+      const s = osc('sawtooth', f); s.detune.value = c;
+      s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.08); s.frequency.exponentialRampToValueAtTime(f, t + 0.3);
+      s.connect(fl); s.start(t); s.stop(t + d + 0.02);
+    });
+  }
   // A drone under everything: two low saws beating against each other, and a thin, eerie fifth above.
-  function drone(cy, i, t, J, root) {
+  function drone(cy, i, t, J, root, growl) {
     if (i !== 0) return;
     const d = Math.max(1.2, cy.end - cy.start) + 0.1;
     const fl = ac.createBiquadFilter(), g = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = curve(3);
-    fl.type = 'lowpass'; fl.frequency.value = 260; fl.Q.value = 3;
+    fl.type = 'lowpass'; fl.frequency.value = 260; fl.Q.value = growl ? 9 : 3;
+    // With the full band in, the drone growls: its filter wobbles in time with the pulse.
+    if (growl) { const w = osc('sine', 1 / Math.max(0.15, cy.sd * 2)), wg = ac.createGain(); wg.gain.value = 180; w.connect(wg); wg.connect(fl.frequency); w.start(t); w.stop(t + d + 0.12); }
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.08);
     g.gain.setValueAtTime(0.09, t + d - 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.1);
     fl.connect(sh); sh.connect(g); g.connect(J.mix);
@@ -430,7 +452,7 @@ window.DT = window.DT || {};
   function nextAfter(list, i, steps) { for (const x of list) if (x > i) return x - i; return list.length ? list[0] + steps - i : steps; }
 
   function jungleStep(list, cy, i, t, out) {
-    const p = cy.p, sd = cy.sd, J = jfx(out), lvl = list.length, ch = jchord(p, cy.c), nx = jchord(p, cy.c + 1);
+    const p = cy.p, sd = cy.sd, J = jfx(out), lvl = list.length, ch = jchord(p, cy.c), nx = jchord(p, cy.c + 1), heat = cy.heat || 0;
     const sub = Math.max(1, Math.round(sd / 0.1)), ss = sd / sub, has = k => list.includes(k);
     if (i === 0) {
       curCh = ch;
@@ -441,7 +463,9 @@ window.DT = window.DT || {};
       J.send.gain.setValueAtTime(has('kettle') ? 0.55 : 0.3, t);
     }
     if (!cy.brk || cy.brkL !== lvl) { cy.brk = buildBreak(p, sub, lvl, cy.c, cy.build); cy.brkL = lvl; cy.units = unitsOf(p, sub); }
-    buildAndDrop(cy, i, t, J, ch.root); if (lvl >= 2) drone(cy, i, t, J, hz(38));
+    buildAndDrop(cy, i, t, J, ch.root); if (lvl >= 2) drone(cy, i, t, J, hz(38), lvl >= 3);
+    if (i === 0) heatUp(J, t, heat);
+    if (has('guitar') && i === 0 && cy.c % 2 === 0) hoover(t, J, ch.root * 4, Math.min(1.2, (cy.end - cy.start) * 0.6));
     const units = cy.units, U = units.length;
     const unitAt = s => { for (let u = U - 1; u >= 0; u--) if (s >= units[u][0]) return u; return 0; };
     for (let j = 0; j < sub; j++) {
@@ -450,7 +474,11 @@ window.DT = window.DT || {};
       for (const [k, v, x] of cy.brk[s] || []) {
         if (k === 'k') { V.jkick(tt, v * 0.9, J.drums); if (u === 0 && pos === 0) JV.boom(tt, 0.5, J.mix, 49, 0.5); }
         else if (k === 's') V.jsnare(tt, v * 0.75, J.drums, v < 0.5 ? 0.07 : 0.17);
-        else if (k === 'h') V.jhat(tt, v * (lvl >= 2 ? 1 : 0.7), J.drums, (i + j) % 4 === 2 && lvl >= 3 ? 0.11 : 0.03);
+        else if (k === 'h') {
+          V.jhat(tt, v * (lvl >= 2 ? 1 : 0.7), J.drums, (i + j) % 4 === 2 && lvl >= 3 ? 0.11 : 0.03);
+          if (heat > 0.35 && ss > 0.06) V.jhat(tt + ss / 2, 0.4 + 0.4 * heat, J.drums, 0.015);
+          if (heat > 0.75 && ss > 0.08 && hash(s, cy.c) < 0.3) [1, 2].forEach(r => V.jhat(tt + (r * ss) / 3, 0.6, J.drums, 0.012));
+        }
         else if (k === 'r' && ss > 0.07) V.jsnare(tt + ss / 2, 0.3, J.drums, 0.06);
         else if (k === 'd') JV.ride(tt, v, J.perc);
         else if (k === 'c') JV.clave(tt, v * (lvl >= 2 ? 1 : 0.7), J.perc);
@@ -540,7 +568,7 @@ window.DT = window.DT || {};
   };
 
   function technoStep(list, cy, i, t, out) {
-    const p = cy.p, sd = cy.sd, J = jfx(out), lvl = list.length, ch = tchord(cy.c), has = k => list.includes(k);
+    const p = cy.p, sd = cy.sd, J = jfx(out), lvl = list.length + Math.round((cy.heat || 0) * 2), ch = tchord(cy.c), has = k => list.includes(k);
     const sub = Math.max(1, Math.round(sd / 0.1)), ss = sd / sub, n = p.steps * sub;
     if (i === 0) {
       curCh = ch;
@@ -549,7 +577,9 @@ window.DT = window.DT || {};
       J.send.gain.setValueAtTime(0.45, t);
     }
     if (!cy.units) cy.units = unitsOf(p, sub);
-    buildAndDrop(cy, i, t, J, ch.root); if (lvl >= 1) drone(cy, i, t, J, hz(38));
+    buildAndDrop(cy, i, t, J, ch.root); if (lvl >= 1) drone(cy, i, t, J, hz(38), lvl >= 3);
+    if (i === 0) heatUp(J, t, cy.heat || 0);
+    if (has('guitar') && i === 0 && cy.c % 4 === 0) hoover(t, J, ch.root * 4, Math.min(1.4, (cy.end - cy.start) * 0.8));
     if (cy.build && !cy.roll) { cy.roll = Array.from({ length: n }, () => []); addRoll(cy.roll, n); }
     const roll = cy.roll;
     const units = cy.units, U = units.length;

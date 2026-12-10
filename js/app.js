@@ -8,15 +8,17 @@
     get(k, d) { try { const v = localStorage.getItem('murmur.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('murmur.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'fair', lv: 'chop', rv: 'kick', fx: true, style: 'jungle' }, store.get('set', {}));
+  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'generous', lv: 'chop', rv: 'kick', fx: true, style: 'jungle' }, store.get('set', {}));
   // Dec 2026: thumbs default to the break snare and the floor thump. Move older saved settings over once.
-  if (!set.v2) { set.lv = 'chop'; set.rv = 'kick'; set.v2 = true; try { localStorage.setItem('murmur.set', JSON.stringify(set)); } catch (e) {} }
+  if (!set.v2) { set.lv = 'chop'; set.rv = 'kick'; set.v2 = true; }
+  if (!set.v3) { set.win = 'generous'; set.v3 = true; } // Dec 2026: a wider default timing window
+  try { localStorage.setItem('murmur.set', JSON.stringify(set)); } catch (e) {}
   Snd.style = set.style;
   const saveSet = () => store.set('set', set);
   const done = new Set(store.get('done', []));
   const best = store.get('best', {});
   const bench = Object.assign({ mode: 'against', a: 5, b: 4, g: [2, 2, 3], ev: 1, band: false }, store.get('bench', {}));
-  const WIN = { tight: 0.07, fair: 0.11, generous: 0.16 };
+  const WIN = { tight: 0.08, fair: 0.12, generous: 0.18 };
   const pad2 = i => String(i).padStart(2, '0');
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const lat = () => Snd.latency() + set.delay / 1000;
@@ -428,7 +430,9 @@
     preview() { return this.tr.sections[0].p; },
     pattern(c) { const si = this.seq[c]; return si == null ? null : this.tr.sections[si].p; },
     scoring() { return true; },
-    guide() { return 0.3; },
+    // In drum patterns your thumbs are the kick and snare. A guide hit in the same sound would flam with your tap
+    // and sound like a double hit, so the drops on screen do the guiding instead.
+    guide(cy) { return cy.p.kit ? 0 : 0.3; },
     onCycle(cy) {
       cy.si = this.seq[cy.c];
       if (cy.si !== this.si) { this.si = cy.si; const s = this.tr.sections[cy.si]; later(() => ui.status(s.say), cy.start); }
@@ -436,6 +440,8 @@
       const nx = this.seq[cy.c + 1], pv = this.seq[cy.c - 1];
       cy.build = nx != null && nx !== cy.si && this.tr.sections[nx].band.length > 0;
       cy.drop = cy.c > 0 && pv !== cy.si && this.tr.sections[cy.si].band.length > 0;
+      // The band heats up with your combo: more hats, a brighter filter, harder drums.
+      cy.heat = Math.min(1, this.combo / 24);
     },
     onStep(cy, i, t) { Snd.bandStep(this.tr.sections[cy.si].band, cy, i, t, E.bus); },
     go() {
@@ -443,7 +449,7 @@
       this.reset(); if (run()) ui.status('Get ready. Drops incoming.'); this.ui();
     },
     onHit(cy, l, bd) {
-      const pf = Math.abs(bd) <= 0.045; if (pf) this.perf++; else this.good++;
+      const pf = Math.abs(bd) <= 0.06; if (pf) this.perf++; else this.good++;
       this.combo++; this.max = Math.max(this.max, this.combo);
       this.score += (pf ? 100 : 60) * (1 + Math.min(3, Math.floor(this.combo / 10)));
       this.trust = Math.min(100, this.trust + 3); ui.centre(null, null, pf ? 'Perfect' : 'Good'); this.ui();

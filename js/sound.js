@@ -93,6 +93,20 @@ window.DT = window.DT || {};
       s.connect(fl); s2.connect(fl); fl.connect(g); g.connect(out);
       s.start(t); s2.start(t); s.stop(t + 0.55); s2.stop(t + 0.55);
     },
+    guitar(t, v, out, f) {
+      // A short pick scrape and a damped power chord leave room for the drip.
+      const filter = ac.createBiquadFilter(), gain = ac.createGain();
+      filter.type = 'lowpass'; filter.Q.value = 1;
+      filter.frequency.setValueAtTime(2100, t);
+      filter.frequency.exponentialRampToValueAtTime(330, t + 0.085);
+      env(gain, t, v * 0.24, 0.003, 0.16);
+      filter.connect(gain); gain.connect(out);
+      for (const ratio of [1, 1.5]) {
+        const string = osc('sawtooth', f * ratio);
+        string.connect(filter); string.start(t); string.stop(t + 0.17);
+      }
+      noiseHit(t, v * 0.13, out, 1850, 1.8, 0.024);
+    },
     drum(t, v, out) {
       const s = osc('sine'), g = ac.createGain();
       s.frequency.setValueAtTime(190, t); s.frequency.exponentialRampToValueAtTime(75, t + 0.22);
@@ -129,8 +143,8 @@ window.DT = window.DT || {};
     ctx: () => ac,
     latency: () => (ac ? (ac.outputLatency || 0) + (ac.baseLatency || 0) : 0),
     left: ['drip', 'kalimba', 'glass', 'block'],
-    right: ['fridge', 'pipe', 'drum', 'kick'],
-    names: { drip: 'Tap drip', kalimba: 'Kalimba', glass: 'Glass', block: 'Woodblock', fridge: 'Fridge hum', pipe: 'Pipe bass', drum: 'Frame drum', kick: 'Floor thump' },
+    right: ['fridge', 'pipe', 'guitar', 'drum', 'kick'],
+    names: { drip: 'Tap drip', kalimba: 'Kalimba', glass: 'Glass', block: 'Woodblock', fridge: 'Fridge hum', pipe: 'Pipe bass', guitar: 'Muted guitar', drum: 'Frame drum', kick: 'Floor thump' },
     // A fresh bus per run, so stopping can silence everything already scheduled.
     newBus() { this.killBus(); bus = ac.createGain(); bus.connect(master); return bus; },
     killBus() {
@@ -144,13 +158,14 @@ window.DT = window.DT || {};
     // Your thumbs. Pitched voices follow the band's current chord so they always fit.
     pad(name, t, v, c) {
       const ch = chord(c || 0);
-      const f = name === 'kalimba' || name === 'glass' ? ch.tones[(pi++) % 3] * 2 : name === 'pipe' ? ch.root * 2 : undefined;
+      const f = name === 'kalimba' || name === 'glass' ? ch.tones[(pi++) % 3] * 2 : name === 'pipe' ? ch.root * 2 : name === 'guitar' ? ch.root : undefined;
       V[name](t, v, master, f);
     },
     guide(l, t, v, out) { (l ? V.fridge : V.drip)(t, v, out || master); },
     bandStep(list, cy, i, t, out) {
       if (!list || !list.length) return;
       const p = cy.p;
+      if (list.includes('guitar') && DT.u.accentAt(p, i)) V.guitar(t, 0.65, out, chord(cy.c).root);
       if (list.includes('pipes') && (p.Rs.has(i) || (!p.R.length && i === 0))) BAND.pipes(t, cy.c, out);
       if (list.includes('chimes') && p.Ls.has(i) && (i * 7 + cy.c * 3) % 4 === 0) BAND.chimes(t, i * 2 + cy.c * 3, out);
       if (list.includes('kettle') && i === 0) BAND.kettle(t, cy.c, cy.end - cy.start, out);

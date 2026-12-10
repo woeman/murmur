@@ -8,14 +8,15 @@
     get(k, d) { try { const v = localStorage.getItem('murmur.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('murmur.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'generous', lv: 'chop', rv: 'kick', fx: true, style: 'jungle', keys: 'rhodes', prog: 'rotation' }, store.get('set', {}));
+  const set = Object.assign({ ticks: true, buzz: true, delay: 0, pace: 100, win: 'generous', lv: 'chop', rv: 'kick', fx: true, style: 'jungle', keys: 'rhodes', prog: 'rotation', bass: 'funk' }, store.get('set', {}));
   // Dec 2026: thumbs default to the break snare and the floor thump. Move older saved settings over once.
   if (!set.v2) { set.lv = 'chop'; set.rv = 'kick'; set.v2 = true; }
   if (!set.v3) { set.win = 'generous'; set.v3 = true; } // Dec 2026: a wider default timing window
   try { localStorage.setItem('murmur.set', JSON.stringify(set)); } catch (e) {}
   if (!Snd.keyNames[set.keys]) set.keys = 'rhodes';
   if (!Snd.progNames[set.prog] || !set.v4) { set.prog = 'rotation'; set.v4 = true; }
-  Snd.style = set.style; Snd.keys = set.keys; Snd.prog = set.prog;
+  if (!Snd.bassNames[set.bass]) set.bass = 'funk';
+  Snd.style = set.style; Snd.keys = set.keys; Snd.prog = set.prog; Snd.bass = set.bass;
   const saveSet = () => store.set('set', set);
   const done = new Set(store.get('done', []));
   const best = store.get('best', {});
@@ -692,6 +693,7 @@
     $$('#oWin button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === set.win));
     $$('#oStyle button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === set.style));
     $('#oProg').innerHTML = Object.keys(Snd.progNames).map(k => '<button data-p="' + k + '" aria-pressed="' + (set.prog === k) + '">' + esc(Snd.progNames[k]) + '</button>').join('');
+    $('#oBass').innerHTML = Object.keys(Snd.bassNames).map(k => '<button data-b="' + k + '" aria-pressed="' + (set.bass === k) + '">' + esc(Snd.bassNames[k]) + '</button>').join('');
     $('#oKeys').innerHTML = Object.keys(Snd.keyNames).map(k => '<button data-k="' + k + '" aria-pressed="' + (set.keys === k) + '">' + esc(Snd.keyNames[k]) + '</button>').join('');
     $('#oFx').checked = set.fx; $('#oTick').checked = set.ticks; $('#oBuzz').checked = set.buzz; $('#oDelay').value = set.delay; $('#oDv').textContent = set.delay + ' ms';
   }
@@ -704,6 +706,7 @@
   $('#oRv').onclick = e => pickVoice('rv', e);
   $('#oWin').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.win = b.dataset.w; saveSet(); renderTune(); };
   $('#oProg').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.prog = Snd.prog = b.dataset.p; saveSet(); renderTune(); };
+  $('#oBass').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.bass = Snd.bass = b.dataset.b; saveSet(); renderTune(); };
   $('#oKeys').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; set.keys = Snd.keys = b.dataset.k; saveSet(); renderTune();
     const ac = Snd.init(); if (ac) [146.83, 174.61, 220, 261.63].forEach(f => Snd.key(set.keys, ac.currentTime + 0.02, 0.12, null, f, 0.6));

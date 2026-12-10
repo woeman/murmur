@@ -541,6 +541,37 @@ window.DT = window.DT || {};
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + len);
     s.connect(hp); hp.connect(g); g.connect(out); s.start(t); s.stop(t + len + 0.01);
   }
+  // Bass instruments for the Jungle band's bassline. Each takes the same notes; kind is root, note, pop or ghost.
+  const BASSES = {
+    funk: (t, v, out, f, d, kind, from) => JV.fbass(t, v, out, f, d, kind, from),
+    // 808: a driven sine that drops into each note. Ghosts are left out; pops become short high booms.
+    sub808(t, v, out, f, d, kind, from) {
+      if (kind === 'ghost') return;
+      const s = osc('sine'), g = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = curve(2.5);
+      s.frequency.setValueAtTime(from || f * 1.5, t); s.frequency.exponentialRampToValueAtTime(f, t + (from ? 0.06 : 0.03));
+      const dd = kind === 'pop' ? Math.min(d, 0.12) : Math.max(d, 0.25);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 1.3, t + 0.004);
+      g.gain.setValueAtTime(v * 1.1, t + dd * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dd);
+      s.connect(sh); sh.connect(g); g.connect(out); s.start(t); s.stop(t + dd + 0.02);
+    },
+    // Analog synth bass: square and saw through two resonant lowpasses, with a filter that snaps shut.
+    moog(t, v, out, f, d, kind, from) {
+      const a = osc('square', f), b = osc('sawtooth', f / 2), f1 = ac.createBiquadFilter(), f2 = ac.createBiquadFilter(), g = ac.createGain();
+      if (from) [a, b].forEach((o, k) => { const x = k ? from / 2 : from, y = k ? f / 2 : f; o.frequency.setValueAtTime(x, t); o.frequency.exponentialRampToValueAtTime(y, t + 0.05); });
+      const top = kind === 'pop' ? 2600 : kind === 'ghost' ? 300 : 1400, dd = kind === 'ghost' ? 0.05 : d;
+      [f1, f2].forEach(fl => { fl.type = 'lowpass'; fl.Q.value = 5; fl.frequency.setValueAtTime(top, t); fl.frequency.exponentialRampToValueAtTime(Math.max(120, f * 1.2), t + 0.14); });
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * (kind === 'ghost' ? 0.6 : 1.4), t + 0.004);
+      g.gain.setValueAtTime(v * 1.1, t + dd * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dd);
+      a.connect(f1); b.connect(f1); f1.connect(f2); f2.connect(g); g.connect(out);
+      [a, b].forEach(o => { o.start(t); o.stop(t + dd + 0.02); });
+    },
+    // Reese: the detuned growl, playing the line. Ghosts are left out.
+    reese(t, v, out, f, d, kind) {
+      if (kind === 'ghost') return;
+      reeseNote(t, v * 1.6, out, f, Math.max(0.1, d), 0);
+    }
+  };
+  const BASS = (t, v, out, f, d, kind, from) => (BASSES[DT.sound.bass] || BASSES.funk)(t, v, out, f, d, kind, from);
   // A drone under everything: two low saws beating against each other, and a thin, eerie fifth above.
   function drone(cy, i, t, J, root, growl) {
     if (i !== 0) return;
@@ -599,12 +630,12 @@ window.DT = window.DT || {};
       if (has('pipes')) {
         const r = ch.rm || 38, seven = /maj/.test(ch.name) ? 11 : /6/.test(ch.name) && !/7/.test(ch.name) ? 9 : 10, five = /b5/.test(ch.name) ? 6 : 7;
         const nr = nx.rm || 38, last = s === p.steps * sub - 1, len = Math.max(0.08, ss * 1.6), hv = hash(s, cy.c);
-        if (last && sub * p.steps > 2) JV.fbass(tt, 0.32, J.mix, hz(nr + (hv < 0.5 ? -1 : 1)), ss * 0.9, 'note');
-        else if (pos === 0 && u === 0) JV.fbass(tt, 0.4, J.mix, hz(r), Math.max(len, ss * 3), 'root', hv < 0.3 ? hz(r - 2) : 0);
-        else if (pos === 0) JV.fbass(tt, 0.33, J.mix, hz(r + (u % 2 ? five : 0)), len, u % 2 ? 'note' : 'root');
-        else if (pos === 2 && m >= 3) JV.fbass(tt, 0.3, J.mix, hz(r + (hv < 0.55 ? 12 : seven)), ss * 0.8, hv < 0.55 ? 'pop' : 'note', hv > 0.85 ? hz(r + seven - 2) : 0);
-        else if (pos === 1 && hv < 0.45) JV.fbass(tt, 0.3, J.mix, hz(r), ss, 'ghost');
-        else if (pos === 3 && hv < 0.35) JV.fbass(tt, 0.26, J.mix, hz(r + 12), ss * 0.7, 'pop');
+        if (last && sub * p.steps > 2) BASS(tt, 0.32, J.mix, hz(nr + (hv < 0.5 ? -1 : 1)), ss * 0.9, 'note');
+        else if (pos === 0 && u === 0) BASS(tt, 0.4, J.mix, hz(r), Math.max(len, ss * 3), 'root', hv < 0.3 ? hz(r - 2) : 0);
+        else if (pos === 0) BASS(tt, 0.33, J.mix, hz(r + (u % 2 ? five : 0)), len, u % 2 ? 'note' : 'root');
+        else if (pos === 2 && m >= 3) BASS(tt, 0.3, J.mix, hz(r + (hv < 0.55 ? 12 : seven)), ss * 0.8, hv < 0.55 ? 'pop' : 'note', hv > 0.85 ? hz(r + seven - 2) : 0);
+        else if (pos === 1 && hv < 0.45) BASS(tt, 0.3, J.mix, hz(r), ss, 'ghost');
+        else if (pos === 3 && hv < 0.35) BASS(tt, 0.26, J.mix, hz(r + 12), ss * 0.7, 'pop');
       }
       // Chimes: a montuno, piano on the offbeats, alternating the full chord and octave-doubled runs.
       if (has('chimes')) {
@@ -748,6 +779,8 @@ window.DT = window.DT || {};
   DT.sound = {
     style: 'jungle',
     prog: 'rotation',
+    bass: 'funk',
+    bassNames: { funk: 'Funk', sub808: '808', moog: 'Synth', reese: 'Reese' },
     progNames: { rotation: 'Rotation', undertow: 'Undertow', backstairs: 'Backstairs', cliche: 'Line cliché', dusk: 'Dusk' },
     // For the demos: the chords of a progression.
     progChords: name => PROGS[name],

@@ -111,7 +111,7 @@
     const ac = Snd.init(); if (!ac || !M) return;
     if (l === 1 && M.rightOff && M.rightOff()) return;
     flash(l);
-    Snd.pad(l ? set.rv : set.lv, ac.currentTime, 0.9, E.cy ? E.cy.c : 0);
+    if (M.voice) M.voice(l, ac.currentTime); else Snd.pad(l ? set.rv : set.lv, ac.currentTime, 0.9, E.cy ? E.cy.c : 0);
     if (!E.on || (M.tappable && !M.tappable())) return;
     const tt = ac.currentTime - lat(), now = performance.now();
     let hitT = null, bd = 9;
@@ -565,6 +565,132 @@
     menu() { this.hold = !this.hold; ui.status(this.hold ? 'Holding this pattern.' : 'Drifting again.'); this.ui(); }
   };
 
+  // Loops: a loop station. Play one part with both thumbs; four clean cycles locks it, and it keeps playing on the beat
+  // while you move to the next part. When every part is locked the house grooves, builds, and shifts: some parts slip
+  // and must be locked again. Locked loops play the part on the grid, so phone and Bluetooth delay never smear them.
+  const ORDER = ['drums', 'bass', 'keys', 'lead'];
+  const PART = {
+    drums: { name: 'Drums', L: 'Snare', R: 'Kick', tell: 'Right thumb kick, left thumb snare.' },
+    bass: { name: 'Bass', L: 'Octave', R: 'Root', tell: 'Right thumb the low root, left thumb the octave pop. The notes follow the chords.' },
+    keys: { name: 'Keys', L: 'Top', R: 'Chord', tell: 'Right thumb the whole chord, left thumb the top notes.' },
+    lead: { name: 'Lead', L: 'High', R: 'Lead', tell: 'Each tap plays the next note of the tune. Right thumb the line, left thumb the answer.' }
+  };
+  const Loops = {
+    id: 'loops', title: 'Loops', ctxLabel: 'Scene', ticks: false, need: 4, groove: 4,
+    enter() { this.from = 0; this.reset(); },
+    reset() {
+      halt(); this.k = this.from; this.locked = new Set(); this.hits = 0; this.err = 0; this.cycles = 0; this.locks = 0;
+      this.startScene(false); ui.status('Press Begin. Listen, then copy the drums.'); this.ui();
+    },
+    scene() { return D.LOOPS[this.k]; },
+    pat(inst) {
+      const sc = this.scene(), pt = sc.parts[inst], key = this.k + inst;
+      this.pc = this.pc || {};
+      if (!this.pc[key]) this.pc[key] = prep({ steps: sc.steps, L: pt.L, R: pt.R, sd: sc.sd, q: sc.q, kit: inst === 'drums' });
+      return this.pc[key];
+    },
+    startScene(drop) {
+      const sc = this.scene();
+      [...this.locked].forEach(x => { if (!sc.keep.includes(x)) this.locked.delete(x); });
+      this.phase = 'play'; this.part = ORDER.find(x => !this.locked.has(x)); this.fresh = true; this.streak = 0; this.gc = 0;
+      this.dropNext = drop; this.show();
+    },
+    show() {
+      const sc = this.scene(), P = PART[this.part], p = this.pat(this.part || 'drums');
+      const rack = ORDER.map(x => (this.locked.has(x) ? '● ' : '○ ') + PART[x].name.toLowerCase()).join('   ');
+      const row = (nm, s) => nm.padEnd(6) + range(p.steps).map(i => (s.has(i) ? 'x' : '·')).join(' ');
+      ui.log('Scene ' + (this.k + 1) + ' of ' + D.LOOPS.length + ' · ' + sc.q, sc.name,
+        this.phase === 'groove' ? 'Every part locked. The house plays it back to you. Jam on the lead if you like.' : sc.lines + ' ' + P.tell,
+        rack, this.phase === 'groove' || p.steps > 16 ? null : [row(P.R.toLowerCase(), p.Rs), row(P.L.toLowerCase(), p.Ls)]);
+      if (this.phase !== 'groove') { $('#padLs').textContent = P.L + ' · F'; $('#padRs').textContent = P.R + ' · J'; }
+    },
+    preview() { return this.pat(this.part || 'drums'); },
+    pattern(c) {
+      if (this.phase === 'groove') {
+        if (this.gc >= this.groove) {
+          if (this.k >= D.LOOPS.length - 1) return null;
+          this.k++; this.startScene(true);
+          const sc = this.scene(), slip = ORDER.filter(x => !this.locked.has(x)).map(x => PART[x].name.toLowerCase());
+          later(() => { this.show(); ui.status(sc.name + '. ' + (slip.length === 4 ? 'Everything slipped.' : 'The ' + slip.join(' and ') + ' slipped.') + ' Listen, then lock the ' + PART[this.part].name.toLowerCase() + '.'); this.ui(); }, E.nextT);
+        } else { this.gc++; return this.pat('lead'); }
+      }
+      if (this.fresh) { this.fresh = false; this.listenEnd = c + (this.locked.size ? 1 : 2); }
+      return this.pat(this.part);
+    },
+    scoring(cy) {
+      const sc = this.scene();
+      cy.k = this.k; cy.part = this.phase === 'groove' ? null : this.part; cy.beats = sc.beats;
+      cy.listen = cy.part && cy.c < this.listenEnd;
+      cy.build = this.phase === 'groove' && this.gc === this.groove && this.k < D.LOOPS.length - 1;
+      cy.drop = this.dropNext; this.dropNext = false;
+      cy.lock = this.lockNext; this.lockNext = false;
+      return !!cy.part && !cy.listen;
+    },
+    guide() { return 0; },
+    tappable() { return this.phase !== 'groove'; },
+    onStep(cy, i, t) {
+      // A part locked part-way through a cycle you are still playing starts on the next downbeat, so it never doubles your taps.
+      const parts = ORDER.filter(x => this.locked.has(x) && x !== cy.part).map(x => ({ inst: x, p: this.pat(x), nR: this.scene().parts[x].nR, nL: this.scene().parts[x].nL }));
+      // While you listen, the part you are about to play sounds too, softer.
+      if (cy.listen) parts.push({ inst: cy.part, p: cy.p, nR: this.scene().parts[cy.part].nR, nL: this.scene().parts[cy.part].nL, v: 0.55 });
+      Snd.loopStep(parts, cy, i, t, E.bus);
+    },
+    // Your thumbs play the part you are on, with the note of the nearest target for keys and lead.
+    voice(l, t) {
+      const inst = this.phase === 'groove' ? 'lead' : this.part, ac = Snd.ctx(), tt = ac.currentTime - lat(), cy = cycleAt(tt);
+      let k = 0, d = 0.25;
+      if (cy) {
+        const list = l ? cy.p.R : cy.p.L, n = cy.p.steps, at = ((tt - cy.start) / cy.sd + n) % n, sp = this.scene().parts[inst];
+        let bj = 0, bd = 99;
+        list.forEach((s, j) => { const dd = Math.min(Math.abs(s - at), n - Math.abs(s - at)); if (dd < bd) { bd = dd; bj = j; } });
+        const notes = sp && (l ? sp.nR : sp.nL);
+        if (notes) k = notes[bj % notes.length];
+        if (list.length) d = ((list[(bj + 1) % list.length] - list[bj] + n) % n || n) * cy.sd;
+      }
+      Snd.loopTap(inst, l, t, k, d);
+    },
+    judge(cy) {
+      if (cy.k !== this.k || cy.part !== this.part || this.phase !== 'play') return;
+      if (cy.listen) { if (cy.c === this.listenEnd - 1) ui.status('Your turn. ' + PART[this.part].tell); return; }
+      this.cycles++;
+      const miss = cy.n - cy.hit, clean = !miss && cy.stray <= 1;
+      this.streak = clean ? this.streak + 1 : 0;
+      if (this.streak >= this.need) { this.lock(); return; }
+      if (!cy.taps) { this.listenEnd = cy.c + 3; ui.status('Listen again, then join in.'); }
+      else ui.status(clean ? 'Clean. ' + this.streak + ' of ' + this.need + '.' : (miss ? 'Missed ' + miss : 'Too many stray taps') + '. Go again.');
+      this.ui();
+    },
+    onHit(cy, l, bd) { this.hits++; this.err += Math.abs(bd); ui.centre(null, null, fbText(bd)); },
+    lock() {
+      const was = PART[this.part].name; this.locked.add(this.part); this.locks++; this.lockNext = true; this.streak = 0;
+      this.part = ORDER.find(x => !this.locked.has(x));
+      if (!this.part) { this.phase = 'groove'; this.gc = 0; ui.status(was + ' locked. Every part is in. Listen to the house play.'); }
+      else { this.fresh = true; ui.status(was + ' locked. Now the ' + PART[this.part].name.toLowerCase() + ': listen first.'); }
+      this.show(); this.ui();
+    },
+    go() {
+      if (E.on) { halt(); ui.status('Paused. Your locked loops are kept.'); this.ui(); return; }
+      if (this.phase === 'play') this.fresh = true;
+      if (run()) ui.status(this.phase === 'groove' ? 'The house plays.' : 'Listen, then copy the ' + PART[this.part].name.toLowerCase() + '.');
+      this.ui();
+    },
+    onEnd() {
+      const ms = this.hits ? Math.round((this.err / this.hits) * 1000) : 0;
+      if (this.from === 0) store.set('loops', 1);
+      results({ title: 'The whole house is playing', text: 'Every part locked, through four, seven and five. Somewhere behind the skirting board, someone is taking notes.',
+        stats: [[this.locks, 'parts locked'], [this.cycles, 'cycles played'], [ms + ' ms', 'average timing error']],
+        a: { label: 'House', fn: () => goScreen('home') }, b: { label: 'Again', fn: () => { this.from = 0; this.reset(); } } });
+      this.ui();
+    },
+    ui() {
+      ui.go(E.on ? 'Pause' : 'Begin', E.on);
+      ui.centre(this.phase === 'groove' ? 'Groove' : PART[this.part].name, this.phase === 'groove' ? ui.pips(4, 4) : ui.pips(this.need, this.streak));
+      ui.glow(this.locked.size / 4); ui.noise(0); ui.ctx('Scene ' + (this.from + 1)); $('#padR').disabled = false;
+    },
+    // Jump to the next scene, to practise the seven or the five straight away.
+    menu() { this.from = (this.from + 1) % D.LOOPS.length; this.reset(); ui.status('Starting from scene ' + (this.from + 1) + ': ' + this.scene().name + '. Press Begin.'); }
+  };
+
   function fromBench() {
     const b = bench;
     if (b.mode === 'against') {
@@ -600,8 +726,8 @@
   };
 
   /* ---------- screens and sheets ---------- */
-  const MODES = { logs: Logs, leak: Leak, eaves: Eaves, quiet: Quiet, bench: Bench };
-  const HASH = { logs: 'logs', leak: 'leak', eaves: 'eavesdrop', quiet: 'quiet', bench: 'workbench', info: 'how-to-play' };
+  const MODES = { logs: Logs, leak: Leak, loops: Loops, eaves: Eaves, quiet: Quiet, bench: Bench };
+  const HASH = { logs: 'logs', leak: 'leak', loops: 'loops', eaves: 'eavesdrop', quiet: 'quiet', bench: 'workbench', info: 'how-to-play' };
   let screenName = 'home';
   function goScreen(name, fromHash) {
     halt(); closeSheets(); if (M && M.leave) M.leave();
@@ -643,6 +769,7 @@
     $('#hLogs').textContent = done.size ? done.size + ' / ' + D.LOGS.length : '';
     const grades = Object.values(best).map(b => b.grade); const order = ['Fluent', 'Clear', 'Muffled', 'Static'];
     const top = order.find(g => grades.includes(g)); $('#hLeak').textContent = top || '';
+    $('#hLoops').textContent = store.get('loops', 0) ? 'all locked' : '';
     const eb = store.get('eaves', 0); $('#hEaves').textContent = eb ? eb + ' / 8' : '';
   }
   function renderLogs() {
@@ -840,7 +967,7 @@
     requestAnimationFrame(frame);
   }
 
-  if (/[?&]debug/.test(location.search)) window.__murmur = { E, tap, Snd, lat };
+  if (/[?&]debug/.test(location.search)) window.__murmur = { E, tap, Snd, lat, Loops };
   window.claude && window.claude.hot && window.claude.hot.snapshot && window.claude.hot.snapshot(() => ({ screen: screenName }));
   const start = d => { const s = (d && d.screen) || fromHashName(); goScreen(MODES[s] || s === 'info' ? s : 'home', true); requestAnimationFrame(frame); };
   if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start((window.claude && window.claude.hot && window.claude.hot.data) || {});

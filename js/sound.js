@@ -2,9 +2,10 @@
    Everything is synthesised with the Web Audio API, so there are no audio files to load.
    Pad voices are what your thumbs play; guide voices are the house (drip and fridge);
    the band is the backing instruments that join in Leak, Quiet hours and the Workbench.
-   The band has two styles: 'jungle' (chopped breakbeats cut to the meter, reese bass,
-   retro synths through a sweeping filter and a wobbling tape echo) and 'kitchen' (the
-   original pipes, chimes and kettle). Both keep the same four parts, so the modes don't care. */
+   The band has three styles: 'jungle' (chopped breakbeats cut to the meter, minor extended
+   chords, salsa percussion and montuno, 808s, an acid line, and a cool-jazz vamp in fives),
+   'techno' (dark, a kick on every beat of the meter, rolling hats and ratchets) and 'kitchen'
+   (the original pipes, chimes and kettle). All keep the same four parts, so the modes don't care. */
 window.DT = window.DT || {};
 (function (DT) {
   'use strict';
@@ -176,11 +177,35 @@ window.DT = window.DT || {};
 
   /* ---------- Jungle ---------- */
   const JMIX = 0.34; // sits the jungle band at about the kitchen band's loudness, under your thumbs
+  const hz = m => 440 * Math.pow(2, (m - 69) / 12); // MIDI note to hertz
+  // Each chord: a bass root, a four-note voicing for pads and stabs, and a run of notes for sequences and solos.
+  const mk = (name, root, voice, run) => ({ name, root: hz(root), voice: voice.map(hz), run: run.map(hz), tones: run.slice(0, 3).map(m => hz(m - 12)) });
+  // D minor and dark: i9, iv11, a lydian flat six, then a dominant with a flat nine pulling home.
+  const JCH = [
+    mk('Dm9', 38, [53, 57, 60, 64], [62, 65, 69, 72, 76]),
+    mk('Gm11', 43, [53, 58, 60, 62], [67, 70, 72, 74, 77]),
+    mk('Ebmaj7#11', 39, [55, 58, 62, 69], [63, 67, 69, 70, 74]),
+    mk('A7b9', 45, [55, 58, 61, 64], [69, 70, 73, 76, 79])
+  ];
+  // Fives get their own cool-jazz vamp: an original two-chord minor swing, rocking between i11 and iv9.
+  const VAMP = [
+    mk('Dm11', 38, [53, 57, 60, 67], [62, 65, 67, 69, 72]),
+    mk('Gm9', 43, [58, 62, 65, 69], [67, 70, 72, 74, 77])
+  ];
+  // An original sax-like line over the vamp, two cycles long: [pulse, MIDI note, length in pulses], in fives.
+  const LEAD = [
+    [[0, 69, 1.4], [1.5, 72, 0.45], [2, 74, 0.9], [3, 76, 1.8]],
+    [[0, 77, 0.9], [1, 76, 0.45], [1.5, 74, 0.45], [2, 72, 0.9], [3, 69, 0.45], [3.5, 67, 1.3]]
+  ];
+  const isFive = p => p.steps === 5 || p.steps === 10;
+  let curCh = null; // the jungle band's current chord, so pitched thumbs fit it
+  const jchord = (p, c) => (isFive(p) ? VAMP[((c % 2) + 2) % 2] : JCH[((c % 4) + 4) % 4]);
+
   // Per-run effects, hung off the run's bus so stopping silences the echoes too.
   function jfx(out) {
     if (out._j) return out._j;
     const J = {}, lfos = [];
-    J.mix = ac.createGain(); J.mix.gain.value = JMIX; J.mix.connect(out);
+    J.base = JMIX; J.mix = ac.createGain(); J.mix.gain.value = JMIX; J.mix.connect(out);
     // Drums go through a soft clipper for a bit of dusty grit.
     if (!crush) {
       crush = new Float32Array(1024);
@@ -188,10 +213,13 @@ window.DT = window.DT || {};
     }
     const sh = ac.createWaveShaper(); sh.curve = crush;
     J.drums = ac.createGain(); J.drums.gain.value = 0.62; J.drums.connect(sh); sh.connect(J.mix);
+    J.perc = ac.createGain(); J.perc.gain.value = 0.5; J.perc.connect(J.mix);
     // Synths sweep through a resonant lowpass, slowly breathing open and shut.
-    J.lp = ac.createBiquadFilter(); J.lp.type = 'lowpass'; J.lp.frequency.value = 1300; J.lp.Q.value = 6; J.lp.connect(J.mix);
-    J.lfo = osc('sine', 0.15); const ld = ac.createGain(); ld.gain.value = 1000; J.lfo.connect(ld); ld.connect(J.lp.frequency); lfos.push(J.lfo);
+    J.lp = ac.createBiquadFilter(); J.lp.type = 'lowpass'; J.lp.frequency.value = 1500; J.lp.Q.value = 6; J.lp.connect(J.mix);
+    J.lfo = osc('sine', 0.15); const ld = ac.createGain(); ld.gain.value = 1100; J.lfo.connect(ld); ld.connect(J.lp.frequency); lfos.push(J.lfo);
     J.syn = ac.createGain(); J.syn.connect(J.lp);
+    // Keys and the lead skip the sweep, so they stay clear.
+    J.keys = ac.createGain(); J.keys.connect(J.mix);
     // Tape echo: feedback through a lowpass, with a slow wobble on the delay time.
     J.send = ac.createGain(); J.dly = ac.createDelay(2); J.dly.delayTime.value = 0.4;
     const dlp = ac.createBiquadFilter(), fb = ac.createGain(), wet = ac.createGain();
@@ -199,26 +227,97 @@ window.DT = window.DT || {};
     J.send.connect(J.dly); J.dly.connect(dlp); dlp.connect(fb); fb.connect(J.dly); dlp.connect(wet); wet.connect(J.mix);
     const wob = osc('sine', 0.4), wd = ac.createGain(); wd.gain.value = 0.0025; wob.connect(wd); wd.connect(J.dly.delayTime); lfos.push(wob);
     J.syn.connect(J.send);
+    const ks = ac.createGain(); ks.gain.value = 0.35; J.keys.connect(ks); ks.connect(J.send);
     lfos.forEach(o => o.start());
     J.stop = () => lfos.forEach(o => { try { o.stop(); } catch (e) {} });
     out._j = J; return J;
   }
 
+  // Salsa and 808 voices.
+  const JV = {
+    // 808 boom: a long sine that drops in pitch, pushed into a little distortion.
+    boom(t, v, out, f, d) {
+      const s = osc('sine'), g = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = crush;
+      s.frequency.setValueAtTime(f * 2.2, t); s.frequency.exponentialRampToValueAtTime(f, t + 0.06);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.005);
+      g.gain.setValueAtTime(v * 0.8, t + Math.max(0.02, d * 0.6)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      s.connect(g); g.connect(sh); sh.connect(out); s.start(t); s.stop(t + d + 0.02);
+    },
+    // 808 cowbell: two square waves a fifth-ish apart through a bandpass.
+    bell(t, v, out) {
+      const fl = ac.createBiquadFilter(), g = ac.createGain();
+      fl.type = 'bandpass'; fl.frequency.value = 2640; fl.Q.value = 1.2;
+      g.gain.setValueAtTime(v * 0.3, t); g.gain.exponentialRampToValueAtTime(v * 0.08, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      fl.connect(g); g.connect(out);
+      [540, 800].forEach(f => { const s = osc('square', f); s.connect(fl); s.start(t); s.stop(t + 0.32); });
+    },
+    clave(t, v, out) {
+      const s = osc('sine', 2500), g = ac.createGain();
+      env(g, t, v * 0.35, 0.001, 0.06); s.connect(g); g.connect(out); s.start(t); s.stop(t + 0.07);
+    },
+    timbale(t, v, out, hi) {
+      const s = osc('sine'), g = ac.createGain(), f = hi ? 520 : 390;
+      s.frequency.setValueAtTime(f * 1.15, t); s.frequency.exponentialRampToValueAtTime(f, t + 0.03);
+      env(g, t, v * 0.45, 0.001, 0.28); s.connect(g); g.connect(out); s.start(t); s.stop(t + 0.3);
+      noiseHit(t, v * 0.3, out, 3200, 2, 0.18, 'bandpass');
+    },
+    ride(t, v, out) {
+      const fl = ac.createBiquadFilter(), g = ac.createGain();
+      fl.type = 'highpass'; fl.frequency.value = 4500;
+      g.gain.setValueAtTime(v * 0.09, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+      fl.connect(g); g.connect(out);
+      [3150, 4730, 6120].forEach(f => { const s = osc('square', f); s.connect(fl); s.start(t); s.stop(t + 0.46); });
+      noiseHit(t, v * 0.12, out, 7000, 0.8, 0.2, 'highpass');
+    },
+    // Electric-piano-ish key: sine with a bell partial and a quick knock.
+    key(t, v, out, f, d) {
+      const s = osc('triangle', f), s2 = osc('sine', f * 4.01), g = ac.createGain(), g2 = ac.createGain();
+      env(g, t, v, 0.003, d); env(g2, t, v * 0.25, 0.002, 0.08);
+      s.connect(g); s2.connect(g2); g.connect(out); g2.connect(out);
+      s.start(t); s2.start(t); s.stop(t + d + 0.02); s2.stop(t + 0.1);
+    },
+    // Breathy sax-ish lead: saw and triangle, a filter that opens on the attack, late vibrato, a puff of breath.
+    lead(t, v, out, f, d) {
+      const a = osc('sawtooth', f), b = osc('triangle', f * 1.002), fl = ac.createBiquadFilter(), g = ac.createGain();
+      const vib = osc('sine', 5.2), vg = ac.createGain();
+      vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * 0.012, t + Math.min(d, 0.5));
+      vib.connect(vg); vg.connect(a.frequency); vg.connect(b.frequency);
+      fl.type = 'lowpass'; fl.Q.value = 2; fl.frequency.setValueAtTime(700, t); fl.frequency.linearRampToValueAtTime(2100, t + 0.07); fl.frequency.exponentialRampToValueAtTime(1300, t + d);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.04);
+      g.gain.setValueAtTime(v * 0.85, t + Math.max(0.05, d - 0.07)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      a.connect(fl); b.connect(fl); fl.connect(g); g.connect(out);
+      [a, b, vib].forEach(o => { o.start(t); o.stop(t + d + 0.02); });
+      noiseHit(t, v * 0.25, out, 1800, 1.5, 0.08, 'bandpass');
+    },
+    // Acid line: a saw through a squelchy resonant lowpass.
+    acid(t, v, out, f, d, acc) {
+      const s = osc('sawtooth', f), fl = ac.createBiquadFilter(), g = ac.createGain();
+      fl.type = 'lowpass'; fl.Q.value = 13;
+      fl.frequency.setValueAtTime(acc ? 2600 : 1100, t); fl.frequency.exponentialRampToValueAtTime(220, t + d);
+      env(g, t, v * (acc ? 1.3 : 1), 0.003, d); s.connect(fl); fl.connect(g); g.connect(out); s.start(t); s.stop(t + d + 0.02);
+    }
+  };
+
   const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const euc = (k, n) => { const s = new Set(); for (let i = 0; i < n; i++) if ((i * k) % n < k) s.add(i); return s; };
   // Cut m sixteenths into beats of 4, with 3s where the maths needs them (and a 3+2 or a lone 2 at the edges).
   function beats(m) {
     if (m <= 4) return [m];
     for (let k = 0; k <= 3; k++) { const r = m - 3 * k; if (r >= 0 && r % 4 === 0) return Array(r / 4).fill(4).concat(Array(k).fill(3)); }
     return [3, 2];
   }
-  // The break for one cycle. Its sixteenths follow the pattern's own groups, so 7/8 gets a 7/8 break.
-  function buildBreak(p, sub, lvl, c) {
+  // The beats of one cycle. They follow the pattern's own groups, so 7/8 gets a 7/8 break.
+  function unitsOf(p, sub) {
     const acc = [...(p.L.length === p.steps && p.R.length ? p.R : p.L.length ? p.L : [0])].map(Math.round);
     if (!acc.includes(0)) acc.unshift(0);
     acc.sort((a, b) => a - b);
-    const n = p.steps * sub, hits = Array.from({ length: n }, () => []), units = [];
+    const units = [];
     acc.forEach((a, k) => { let at = a * sub; const end = (k + 1 < acc.length ? acc[k + 1] : p.steps) * sub; beats(end - at).forEach(m => { units.push([at, m]); at += m; }); });
-    const U = units.length;
+    return units;
+  }
+  // The drums for one cycle, as a list of hits on each sixteenth.
+  function buildBreak(p, sub, lvl, c) {
+    const n = p.steps * sub, hits = Array.from({ length: n }, () => []), units = unitsOf(p, sub), U = units.length, jazz = isFive(p);
     units.forEach(([at, m], u) => {
       const snare = U === 1 ? false : u > 0 && (U - 1 - u) % 2 === 0;
       if (snare) {
@@ -231,75 +330,191 @@ window.DT = window.DT || {};
         if (lvl >= 2 && m >= 3 && hash(c + 7, u) < 0.45) hits[at + m - 1].push(['s', 0.2]);
       }
       if (U === 1 && m >= 3) hits[at + Math.ceil(m / 2)].push(['s', 1]);
-      for (let j = 0; j < m; j++) hits[at + j].push(['h', j === 0 ? 0.9 : j % 2 ? 0.45 : 0.65]);
+      if (jazz) {
+        // Swung ride for the fives: ding on the beat, ga-ding on the last sixteenth.
+        hits[at].push(['d', 0.9]); if (m >= 3) hits[at + m - 1].push(['d', 0.5]);
+        if (lvl >= 2) for (let j = 1; j < m; j += 2) hits[at + j].push(['h', 0.35]);
+      } else for (let j = 0; j < m; j++) hits[at + j].push(['h', j === 0 ? 0.9 : j % 2 ? 0.45 : 0.65]);
     });
-    // Every fourth cycle, once the band is in, the last beat is chopped into a snare roll.
+    // Clave: five strokes spread as evenly as the cycle allows (Euclid again), turned each cycle.
+    const cl = euc(Math.max(2, Math.round(n * 5 / 16)), n), rot = (c % 2) * Math.round(n / 2);
+    for (let i = 0; i < n; i++) if (cl.has(i)) hits[(i + rot) % n].push(['c', i === 0 ? 1 : 0.75]);
+    // Every fourth cycle, once the band is in, the last beat becomes a fill: snare and timbales trading.
     if (lvl >= 3 && c % 4 === 3 && U > 1) {
       const [at, m] = units[U - 1];
-      for (let j = 0; j < m; j++) hits[at + j] = [['s', 0.35 + 0.65 * (j / Math.max(1, m - 1))], ['r', 1]];
+      for (let j = 0; j < m; j++) {
+        const v = 0.35 + 0.65 * (j / Math.max(1, m - 1));
+        hits[at + j] = j % 2 ? [['t', v, j % 4 === 1]] : [['s', v], ['r', 1]];
+      }
     }
-    // Every eighth cycle, the first beat drops out for a breath.
-    if (lvl >= 3 && c % 8 === 6 && U > 2) { const [at, m] = units[1]; for (let j = 0; j < m; j++) hits[at + j] = hits[at + j].filter(h => h[0] === 'h'); }
+    // Every eighth cycle, a beat drops out for a breath.
+    if (lvl >= 3 && c % 8 === 6 && U > 2) { const [at, m] = units[1]; for (let j = 0; j < m; j++) hits[at + j] = hits[at + j].filter(h => h[0] === 'h' || h[0] === 'c'); }
     return hits;
   }
   function nextAfter(list, i, steps) { for (const x of list) if (x > i) return x - i; return list.length ? list[0] + steps - i : steps; }
 
   function jungleStep(list, cy, i, t, out) {
-    const p = cy.p, sd = cy.sd, J = jfx(out), lvl = list.length, ch = chord(cy.c);
-    const sub = Math.max(1, Math.round(sd / 0.1)), ss = sd / sub;
+    const p = cy.p, sd = cy.sd, J = jfx(out), lvl = list.length, ch = jchord(p, cy.c), nx = jchord(p, cy.c + 1);
+    const sub = Math.max(1, Math.round(sd / 0.1)), ss = sd / sub, has = k => list.includes(k);
     if (i === 0) {
+      curCh = ch;
+      if (J.base !== 0.25) { J.base = 0.25; J.mix.gain.setValueAtTime(J.base, t); }
       const len = cy.end - cy.start;
       J.dly.delayTime.setTargetAtTime(Math.min(1.4, Math.max(0.12, sd * (p.steps % 3 ? 3 : 2))), t, 0.25);
       J.lfo.frequency.setValueAtTime(1 / Math.max(1.5, len * 2), t);
-      J.send.gain.setValueAtTime(list.includes('kettle') ? 0.55 : 0.3, t);
+      J.send.gain.setValueAtTime(has('kettle') ? 0.55 : 0.3, t);
     }
-    // Drums.
-    if (!cy.brk || cy.brkL !== lvl) { cy.brk = buildBreak(p, sub, lvl, cy.c); cy.brkL = lvl; }
+    if (!cy.brk || cy.brkL !== lvl) { cy.brk = buildBreak(p, sub, lvl, cy.c); cy.brkL = lvl; cy.units = unitsOf(p, sub); }
+    const units = cy.units, U = units.length;
+    const unitAt = s => { for (let u = U - 1; u >= 0; u--) if (s >= units[u][0]) return u; return 0; };
     for (let j = 0; j < sub; j++) {
-      const tt = t + j * ss;
-      for (const [k, v] of cy.brk[i * sub + j] || []) {
-        if (k === 'k') V.jkick(tt, v * 0.9, J.drums);
+      const tt = t + j * ss, s = i * sub + j, u = unitAt(s), [at, m] = units[u], pos = s - at;
+      // Drums and percussion.
+      for (const [k, v, x] of cy.brk[s] || []) {
+        if (k === 'k') { V.jkick(tt, v * 0.9, J.drums); if (u === 0 && pos === 0) JV.boom(tt, 0.5, J.mix, 49, 0.5); }
         else if (k === 's') V.jsnare(tt, v * 0.75, J.drums, v < 0.5 ? 0.07 : 0.17);
         else if (k === 'h') V.jhat(tt, v * (lvl >= 2 ? 1 : 0.7), J.drums, (i + j) % 4 === 2 && lvl >= 3 ? 0.11 : 0.03);
         else if (k === 'r' && ss > 0.07) V.jsnare(tt + ss / 2, 0.3, J.drums, 0.06);
+        else if (k === 'd') JV.ride(tt, v, J.perc);
+        else if (k === 'c') JV.clave(tt, v * (lvl >= 2 ? 1 : 0.7), J.perc);
+        else if (k === 't') JV.timbale(tt, v, J.perc, x);
+      }
+      // Guitar brings the 808 cowbell, on every beat and the odd pickup.
+      if (has('guitar') && (pos === 0 || (m >= 4 && pos === 3 && hash(cy.c, u) < 0.4))) JV.bell(tt, pos === 0 ? (u === 0 ? 1 : 0.75) : 0.5, J.perc);
+      // Pipes: an 808 tumbao. It skips beat one, lands mid-beat and pushes the next chord in early.
+      if (has('pipes')) {
+        const push = u === U - 1 && pos === Math.min(m - 1, 2), mid = u % 2 === 1 && u < U - 1 && pos === Math.min(m - 1, 2);
+        if (push) JV.boom(tt, 0.85, J.mix, nx.root, Math.min(0.9, (m - pos) * ss + sd));
+        else if (mid) JV.boom(tt, 0.7, J.mix, ch.root * 1.5, Math.min(0.6, (m - pos) * ss + ss));
+        else if (U <= 2 && u === 0 && pos === m - 1) JV.boom(tt, 0.7, J.mix, ch.root, Math.min(0.6, ss * 2));
+      }
+      // Chimes: a montuno, piano on the offbeats, alternating the full chord and octave-doubled runs.
+      if (has('chimes')) {
+        const off = m >= 4 ? pos === 1 || pos === 3 : m === 3 ? pos === 2 : pos === 1;
+        if (off) {
+          const k = (s + cy.c) % 4;
+          if (k % 2 === 0) ch.voice.forEach(f => JV.key(tt, 0.05, J.keys, f * 2, 0.22));
+          else { const f = ch.run[(s >> 1) % ch.run.length]; JV.key(tt, 0.08, J.keys, f, 0.2); JV.key(tt, 0.05, J.keys, f * 2, 0.16); }
+        }
+      }
+      // Kettle: an acid line, gated by Euclid and walking the chord's run with leaps.
+      if (has('kettle') && lvl >= 3) {
+        const n = p.steps * sub, gate = euc(Math.ceil(n * 0.56), n);
+        if (gate.has((s + cy.c * 3) % n)) {
+          const walk = [0, 2, 1, 3, 4, 2, 0, 3], idx = walk[(s + cy.c) % walk.length], acc = pos === 0 || hash(s, cy.c) < 0.2;
+          JV.acid(tt, 0.07, J.syn, ch.run[idx] / (hash(cy.c, s) < 0.35 ? 4 : 2), ss * 0.9, acc);
+        }
       }
     }
-    // Pipes become the reese: one long growl from each hum to the next.
-    if (list.includes('pipes') && (p.Rs.has(i) || (!p.R.length && i === 0))) {
+    // Pipes also growl underneath: a quiet reese from each hum to the next.
+    if (has('pipes') && (p.Rs.has(i) || (!p.R.length && i === 0))) {
       const span = nextAfter(p.R.length ? p.R : [0], i, p.steps), d = Math.min(2.2, Math.max(0.16, span * sd - 0.02));
-      const last = span + i >= p.steps, glide = last && cy.c % 2 === 1 ? chord(cy.c + 1).root : 0;
-      reeseNote(t, 0.85, J.mix, ch.root, d, glide);
+      reeseNote(t, 0.4, J.mix, ch.root, d, 0);
     }
-    // Chimes become a squelchy arpeggio into the echo.
-    if (list.includes('chimes') && p.Ls.has(i) && (hash(cy.c, i) < 0.6 || i === 0)) {
-      const k = p.L.indexOf(i), f = ch.tones[(k + cy.c) % 3] * (k % 2 ? 2 : 1);
-      const s = osc('square', f), fl = ac.createBiquadFilter(), g = ac.createGain();
-      fl.type = 'lowpass'; fl.Q.value = 9; fl.frequency.setValueAtTime(3200, t); fl.frequency.exponentialRampToValueAtTime(400, t + 0.12);
-      env(g, t, 0.11, 0.003, 0.16); s.connect(fl); fl.connect(g); g.connect(J.syn); s.start(t); s.stop(t + 0.18);
-    }
-    // Kettle becomes a slow, warbling analog pad.
-    if (list.includes('kettle') && i === 0) {
+    // Kettle: a slow, warbling pad on the extended chord.
+    if (has('kettle') && i === 0) {
       const d = Math.max(1.2, cy.end - cy.start), a = Math.min(0.5, d * 0.25);
-      ch.tones.forEach((f, k) => [-9, 9].forEach(cents => {
-        const s = osc('sawtooth', f / 2), g = ac.createGain(), vib = osc('sine', 4.5 + k), vg = ac.createGain();
+      ch.voice.forEach((f, k) => [-9, 9].forEach(cents => {
+        const s = osc('sawtooth', f), g = ac.createGain(), vib = osc('sine', 4.5 + k), vg = ac.createGain();
         s.detune.value = cents; vg.gain.value = 5; vib.connect(vg); vg.connect(s.detune);
-        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.03, t + a);
-        g.gain.setValueAtTime(0.03, t + d * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.022, t + a);
+        g.gain.setValueAtTime(0.022, t + d * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
         s.connect(g); g.connect(J.syn); s.start(t); vib.start(t); s.stop(t + d + 0.25); vib.stop(t + d + 0.25);
       }));
     }
-    // Guitar becomes a rave stab on each accent, echoed.
-    if (list.includes('guitar') && DT.u.accentAt(p, i)) {
+    // Kettle in a five: the sax-like lead plays its two-cycle line over the vamp.
+    if (has('kettle') && i === 0 && isFive(p)) {
+      const scale = p.steps / 5;
+      LEAD[((cy.c % 2) + 2) % 2].forEach(([at, m, len]) => JV.lead(t + at * scale * sd, 0.09, J.keys, hz(m), len * scale * sd));
+    }
+    // Guitar: a rave stab on each accent, voiced with the extensions, echoed.
+    if (has('guitar') && DT.u.accentAt(p, i)) {
       const fl = ac.createBiquadFilter(), g = ac.createGain();
       fl.type = 'bandpass'; fl.Q.value = 1.4; fl.frequency.setValueAtTime(2400, t); fl.frequency.exponentialRampToValueAtTime(700, t + 0.14);
-      env(g, t, 0.1, 0.004, 0.18); fl.connect(g); g.connect(J.syn);
-      [ch.root * 4, ch.tones[0], ch.tones[2]].forEach(f => { const s = osc('sawtooth', f); s.detune.value = (hash(i, f | 0) - 0.5) * 20; s.connect(fl); s.start(t); s.stop(t + 0.2); });
+      env(g, t, 0.08, 0.004, 0.18); fl.connect(g); g.connect(J.syn);
+      ch.voice.forEach(f => { const s = osc('sawtooth', f * 2); s.detune.value = (hash(i, f | 0) - 0.5) * 20; s.connect(fl); s.start(t); s.stop(t + 0.2); });
     }
+  }
+
+  /* ---------- Techno ---------- */
+  // Evil techno: the boiler room at 3am. One dark chord, a phrygian half-step up on every fourth cycle.
+  const TCH = [
+    mk('Dm(b9)', 38, [50, 51, 57, 60], [50, 51, 53, 57, 60]),
+    mk('Ebmaj7#11', 39, [51, 55, 57, 62], [51, 55, 57, 58, 62])
+  ];
+  const tchord = c => TCH[((c % 4) + 4) % 4 === 3 ? 1 : 0];
+  const TV = {
+    clap(t, v, out) { [0, 0.011, 0.023].forEach((o, k) => noiseHit(t + o, v * (k === 2 ? 0.6 : 0.35), out, 1300, 1.6, k === 2 ? 0.16 : 0.015, 'bandpass')); },
+    hat(t, v, out, d) { noiseHit(t, v * 0.26, out, 8800, 1.1, d || 0.025, 'highpass'); },
+    // Rolling bass: a short, dirty saw-and-square stab after each kick.
+    bass(t, v, out, f, d) {
+      const a = osc('sawtooth', f), b = osc('square', f * 0.5), fl = ac.createBiquadFilter(), g = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = crush;
+      fl.type = 'lowpass'; fl.Q.value = 4; fl.frequency.setValueAtTime(900, t); fl.frequency.exponentialRampToValueAtTime(160, t + d);
+      env(g, t, v, 0.002, d); a.connect(fl); b.connect(fl); fl.connect(sh); sh.connect(g); g.connect(out);
+      a.start(t); b.start(t); a.stop(t + d + 0.02); b.stop(t + d + 0.02);
+    },
+    // A metallic hit: two inharmonic squares through a narrow bandpass.
+    metal(t, v, out, f) {
+      const fl = ac.createBiquadFilter(), g = ac.createGain();
+      fl.type = 'bandpass'; fl.Q.value = 6; fl.frequency.setValueAtTime(f * 3, t); fl.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.2);
+      env(g, t, v, 0.002, 0.25); fl.connect(g); g.connect(out);
+      [f, f * 1.414, f * 2.37].forEach(x => { const s = osc('square', x); s.connect(fl); s.start(t); s.stop(t + 0.27); });
+    }
+  };
+
+  function technoStep(list, cy, i, t, out) {
+    const p = cy.p, sd = cy.sd, J = jfx(out), lvl = list.length, ch = tchord(cy.c), has = k => list.includes(k);
+    const sub = Math.max(1, Math.round(sd / 0.1)), ss = sd / sub, n = p.steps * sub;
+    if (i === 0) {
+      curCh = ch;
+      J.dly.delayTime.setTargetAtTime(Math.min(1.4, Math.max(0.12, sd * (p.steps % 3 ? 1.5 : 0.75))), t, 0.05);
+      J.lfo.frequency.setValueAtTime(1 / Math.max(1.5, (cy.end - cy.start) * 4), t);
+      J.send.gain.setValueAtTime(0.45, t);
+    }
+    if (!cy.units) cy.units = unitsOf(p, sub);
+    const units = cy.units, U = units.length;
+    const unitAt = s => { for (let u = U - 1; u >= 0; u--) if (s >= units[u][0]) return u; return 0; };
+    for (let j = 0; j < sub; j++) {
+      const tt = t + j * ss, s = i * sub + j, u = unitAt(s), [, m] = units[u], pos = s - units[u][0];
+      const swell = 0.6 + 0.4 * (s / n); // hats build across each cycle
+      // Kick on every beat, the meter's own beats, with a sub tail.
+      if (pos === 0) { V.jkick(tt, 1, J.drums); JV.boom(tt, 0.35, J.mix, 46, Math.min(0.5, m * ss)); }
+      // Clap on the backbeats.
+      if (pos === 0 && U > 1 && u > 0 && (U - 1 - u) % 2 === 0) TV.clap(tt, 0.9, J.drums);
+      // Hats: every sixteenth, an open hat on the offbeat, then rolls and ratchets as the band joins.
+      const off = pos === Math.floor(m / 2);
+      TV.hat(tt, (off ? 1 : pos % 2 ? 0.55 : 0.75) * swell, J.drums, off ? 0.13 : 0.022);
+      if (lvl >= 2 && ss > 0.06) TV.hat(tt + ss / 2, 0.4 * swell, J.drums, 0.015);
+      if (lvl >= 3 && hash(s, cy.c) < 0.28 && ss > 0.08) [1, 2].forEach(k => TV.hat(tt + (k * ss) / 3, 0.5 * swell, J.drums, 0.012));
+      if (lvl >= 3 && cy.c % 4 === 3 && s >= n - Math.min(n / 2, sub * 4)) for (let k = 1; k < 4; k++) TV.hat(tt + (k * ss) / 4, (0.3 + 0.7 * (s / n)) * 0.6, J.drums, 0.01);
+      // Pipes: rolling bass on the sixteenths between kicks.
+      if (has('pipes') && pos > 0 && (m < 4 || pos !== 2 || hash(cy.c, s) < 0.5)) TV.bass(tt, 0.32, J.mix, ch.root * (pos === m - 1 && hash(s, 3) < 0.25 ? 2 : 1), ss * 0.8);
+      // Kettle: a screaming acid line, gated by Euclid.
+      if (has('kettle') && lvl >= 3 && euc(Math.ceil(n * 0.62), n).has((s + cy.c * 5) % n)) {
+        const walk = [0, 1, 0, 3, 2, 0, 4, 1], idx = walk[(s + cy.c) % walk.length], acc = pos === 0 || hash(cy.c, s) < 0.25;
+        JV.acid(tt, 0.075, J.syn, ch.run[idx] / (hash(s, cy.c) < 0.4 ? 2 : 1), ss * 0.85, acc);
+      }
+      // Chimes: a cold, echoing arpeggio on the offbeats.
+      if (has('chimes') && off) { const f = ch.run[(s + cy.c) % ch.run.length] * 2; const sq = osc('square', f), g = ac.createGain(); env(g, tt, 0.05, 0.002, 0.12); sq.connect(g); g.connect(J.syn); sq.start(tt); sq.stop(tt + 0.14); }
+    }
+    // Kettle: a dissonant drone under everything.
+    if (has('kettle') && i === 0) {
+      const d = Math.max(1.2, cy.end - cy.start);
+      ch.voice.slice(0, 3).forEach((f, k) => [-12, 12].forEach(cents => {
+        const s = osc('sawtooth', f / 2), g = ac.createGain(); s.detune.value = cents + k;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.02, t + 0.4);
+        g.gain.setValueAtTime(0.02, t + d * 0.85); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.15);
+        s.connect(g); g.connect(J.syn); s.start(t); s.stop(t + d + 0.2);
+      }));
+    }
+    // Guitar: a metal hit on each accent, thrown into the echo.
+    if (has('guitar') && DT.u.accentAt(p, i)) TV.metal(t, 0.07, J.syn, ch.root * 4);
   }
 
   DT.sound = {
     style: 'jungle',
     breakFor: buildBreak, // for testing: the drum grid for one cycle
+    chordNow: () => curCh,
     init,
     ctx: () => ac,
     latency: () => (ac ? (ac.outputLatency || 0) + (ac.baseLatency || 0) : 0),
@@ -319,16 +534,17 @@ window.DT = window.DT || {};
     play(name, t, v, out, f) { V[name](t, v, out || master, f); },
     // Your thumbs. Pitched voices follow the band's current chord so they always fit.
     pad(name, t, v, c) {
-      const ch = chord(c || 0);
+      const ch = this.style !== 'kitchen' && curCh ? curCh : chord(c || 0);
       const f = name === 'kalimba' || name === 'glass' ? ch.tones[(pi++) % 3] * 2 : name === 'pipe' || name === 'reese' ? ch.root * 2 : name === 'guitar' ? ch.root : undefined;
       V[name](t, v, master, f);
       // In the jungle the band ducks under your thumb for a moment, so every tap cuts through.
-      if (bus && bus._j) { const g = bus._j.mix.gain; g.cancelScheduledValues(t); g.setValueAtTime(JMIX * 0.5, t); g.setTargetAtTime(JMIX, t + 0.03, 0.06); }
+      if (bus && bus._j) { const g = bus._j.mix.gain; g.cancelScheduledValues(t); g.setValueAtTime(bus._j.base * 0.5, t); g.setTargetAtTime(bus._j.base, t + 0.03, 0.06); }
     },
     guide(l, t, v, out) { (l ? V.fridge : V.drip)(t, v, out || master); },
     bandStep(list, cy, i, t, out) {
       if (!list || !list.length) return;
       if (this.style === 'jungle') return jungleStep(list, cy, i, t, out);
+      if (this.style === 'techno') return technoStep(list, cy, i, t, out);
       const p = cy.p;
       if (list.includes('guitar') && DT.u.accentAt(p, i)) V.guitar(t, 0.65, out, chord(cy.c).root);
       if (list.includes('pipes') && (p.Rs.has(i) || (!p.R.length && i === 0))) BAND.pipes(t, cy.c, out);

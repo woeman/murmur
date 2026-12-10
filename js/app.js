@@ -535,7 +535,7 @@
       const before = this.level;
       if (cy.n && cy.hit / cy.n >= 0.6) this.level = Math.min(6, this.level + 1);
       else if (!cy.taps) this.level = Math.max(0, this.level - 1);
-      if (this.level > before) { const m = Snd.style === 'jungle' ? { 1: 'The cupboards start to rattle.', 3: 'The pipes growl in.', 5: 'The kettle starts to sing.' } : { 1: 'Wind chimes join you.', 3: 'The pipes join in.', 5: 'The kettle starts to sing.' }; if (m[this.level]) ui.status(m[this.level]); }
+      if (this.level > before) { const m = Snd.style === 'jungle' ? { 1: 'The cupboards start to rattle.', 3: 'The pipes growl in.', 5: 'The kettle starts to sing.' } : Snd.style === 'techno' ? { 1: 'Something hisses in the walls.', 3: 'The boiler starts to pound.', 5: 'The kettle starts to scream.' } : { 1: 'Wind chimes join you.', 3: 'The pipes join in.', 5: 'The kettle starts to sing.' }; if (m[this.level]) ui.status(m[this.level]); }
       else if (this.level < before && this.level === 0) ui.status('Just the house again.');
       this.ui();
     },

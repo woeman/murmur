@@ -279,7 +279,6 @@ window.DT = window.DT || {};
     J.send.connect(J.dly); J.dly.connect(dlp); dlp.connect(fb); fb.connect(J.dly); dlp.connect(wet); wet.connect(J.mix);
     const wob = osc('sine', 0.4), wd = ac.createGain(); wd.gain.value = 0.0025; wob.connect(wd); wd.connect(J.dly.delayTime); lfos.push(wob);
     J.syn.connect(J.send);
-    const ks = ac.createGain(); ks.gain.value = 0.35; J.keys.connect(ks); ks.connect(J.send);
     lfos.forEach(o => o.start());
     J.stop = () => lfos.forEach(o => { try { o.stop(); } catch (e) {} });
     out._j = J; return J;
@@ -638,31 +637,30 @@ window.DT = window.DT || {};
         else if (pos === 3 && hv < 0.35) BASS(tt, 0.26, J.mix, hz(r + 12), ss * 0.7, 'pop');
       }
       // Chimes: the keys. Every note is a tone of the current chord (its 9ths, 11ths and so on included),
-      // so it all stays in key. The comping style changes every two cycles, and the voicing inverts each cycle.
+      // so it all stays in key. Every note sits on a beat or the "and" between beats, never a stray sixteenth,
+      // and nothing is strummed. The comping style changes every two cycles, and the voicing inverts each cycle.
       if (has('chimes')) {
-        const K = KEYS[DT.sound.keys] || KEYS.dx, n = p.steps * sub;
+        const K = KEYS[DT.sound.keys] || KEYS.dx;
         const vo = ch.voice.map(f => f * 2).sort((x, y) => x - y);
         for (let k = 0; k < cy.c % 3; k++) vo.push(vo.shift() * 2); // first, second inversion
-        const run = ch.run, style = Math.floor(hash(cy.c >> 1, 17) * 4), fill = cy.c % 4 === 3 && !cy.build && u === U - 1 && U > 1;
+        const run = ch.run, style = Math.floor(hash(cy.c >> 1, 17) * 4);
+        const beat = pos === 0, and = m >= 4 && pos === 2, onGrid = beat || and;
+        const fill = cy.c % 4 === 3 && !cy.build && u === U - 1 && U > 1, land = cy.c % 4 === 0 && cy.c > 0 && s === 0;
         const chordAt = (v, d) => vo.forEach(f => K(tt, v, J.keys, f, d));
-        if (fill) {
-          // A fill on the last beat: down the chord tones, one per sixteenth.
-          K(tt, 0.08, J.keys, run[(run.length - 1 - pos % run.length + run.length) % run.length] * 2, ss * 0.9);
-        } else if (style === 0) {
-          // Montuno stabs on the offbeats, alternating the chord and an octave-doubled single note.
-          const off = m >= 4 ? pos === 1 || pos === 3 : m === 3 ? pos === 2 : pos === 1;
-          if (off) { if ((s + cy.c) % 4 < 2) chordAt(0.05, 0.22); else { const f = run[(s >> 1) % run.length]; K(tt, 0.08, J.keys, f, 0.2); K(tt, 0.05, J.keys, f * 2, 0.16); } }
+        if (land) chordAt(0.06, Math.min(0.9, ss * m * 2)); // a fill always lands on the next beat one
+        else if (fill) { if (onGrid) K(tt, 0.08, J.keys, run[run.length - 1 - (beat ? 0 : 1)] * 2, ss * (m >= 4 ? 2 : m) * 0.9); }
+        else if (style === 0) {
+          // Montuno: the chord on the "and"s, with a single octave note answering every other one.
+          if (and || (m < 4 && beat && u % 2 === 1)) { if ((u + cy.c) % 2 === 0) chordAt(0.05, ss * 1.8); else { const f = run[(u + cy.c) % run.length]; K(tt, 0.08, J.keys, f, ss * 1.8); K(tt, 0.05, J.keys, f * 2, ss * 1.5); } }
         } else if (style === 1) {
-          // Broken chord: up the chord tones on the offbeat sixteenths, then back down.
-          if (s % 2 === 1) { const len = run.length, k = (s >> 1) % (len * 2 - 2), idx = k < len ? k : len * 2 - 2 - k; K(tt, 0.07, J.keys, run[idx] * (idx > 2 ? 1 : 2), ss * 1.6); }
+          // Broken chord in even eighths: up the chord tones, then back down.
+          if (onGrid) { const len = run.length, k = (u * 2 + (and ? 1 : 0)) % (len * 2 - 2), idx = k < len ? k : len * 2 - 2 - k; K(tt, 0.07, J.keys, run[idx] * (idx > 2 ? 1 : 2), ss * (m >= 4 ? 2 : m)); }
         } else if (style === 2) {
-          // Rolled chords that ring: on beat one and halfway through the cycle.
-          if (s === 0 || (U > 2 && u === Math.floor(U / 2) && pos === 0)) vo.forEach((f, k) => K(tt + k * 0.018, 0.055, J.keys, f, Math.min(1.2, ss * m * 2)));
-          else if (pos === m - 1 && hash(s, cy.c) < 0.4) K(tt, 0.06, J.keys, run[run.length - 1], ss);
+          // Held chords on beat one and halfway through the cycle.
+          if (s === 0 || (U > 2 && u === Math.floor(U / 2) && beat)) chordAt(0.055, Math.min(1.2, ss * m * 2));
         } else {
-          // Pushes: the chord lands just before each beat, with a single-note answer on the beat after.
-          if (pos === m - 1 && u < U - 1) chordAt(0.05, ss * 1.5);
-          else if (pos === 1 && u % 2 === 1) K(tt, 0.07, J.keys, run[(u + cy.c) % run.length], ss * 1.2);
+          // Charleston: the chord on beat one and on the "and" of the second beat, then again halfway.
+          if (s === 0 || (u === 1 && and) || (U > 3 && u === Math.floor(U / 2) && beat) || (U > 3 && u === Math.floor(U / 2) + 1 && and)) chordAt(0.055, ss * 1.8);
         }
       }
       // Kettle: an acid line, gated by Euclid and walking the chord's run with leaps.

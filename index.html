@@ -27,9 +27,11 @@
 
 <section class="screen" id="home">
   <header class="top"><span class="sp"></span><button class="tb" data-go="info">How to play</button><button class="tb" data-tune>Tune</button></header>
+  <div class="matchbox" id="matchbox">
+    <img id="sleeve" class="sleeve" src="art/matchbox.webp" alt="" width="760" height="1140" fetchpriority="high">
+    <div class="match-ember" aria-hidden="true"></div>
   <div class="hero" id="hero"><img data-art="home" alt=""><canvas id="heroDial" aria-hidden="true"></canvas></div>
   <h1 class="title">Murmur</h1>
-  <p class="lede">Something behind the skirting board keeps time in the drips and hums of your house. Learn its rhythms without scaring it off.</p>
   <nav class="modes" aria-label="Modes">
     <button class="mode" data-go="logs"><span class="thumb"><img data-art="mode-logs" alt=""><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="b"/><path d="M20 6 32.1 27H7.9Z"/></svg></span><span><b>Logs</b><span class="d">Ten patterns, one at a time. The story mode.</span></span><em id="hLogs"></em></button>
     <button class="mode" data-go="leak"><span class="thumb"><img data-art="mode-leak" alt=""><svg viewBox="0 0 40 40"><path d="M20 5c5 8 9 13 9 19a9 9 0 0 1-18 0c0-6 4-11 9-19Z"/><path d="M6 36h28" class="b"/></svg></span><span><b>Leak</b><span class="d">Drops fall. Catch them with your thumbs.</span></span><em id="hLeak"></em></button>
@@ -38,12 +40,14 @@
     <button class="mode" data-go="bench"><span class="thumb"><img data-art="mode-workbench" alt=""><svg viewBox="0 0 40 40"><path d="M5 26h30" class="b"/><circle cx="7" cy="18" r="2.2"/><circle cx="14" cy="18" r="1.4" class="b"/><circle cx="20" cy="18" r="2.2"/><circle cx="26" cy="18" r="1.4" class="b"/><circle cx="32" cy="18" r="1.4" class="b"/><path d="M17 12v12M29 12v12" class="b"/></svg></span><span><b>Workbench</b><span class="d">Build your own meters and polyrhythms.</span></span><em></em></button>
     <button class="mode" data-go="info"><span class="thumb"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" class="b"/><path d="M20 18v10M20 12.5v.5"/></svg></span><span><b>How to play</b><span class="d">Controls, the dial, the modes and the maths.</span></span><em></em></button>
   </nav>
+  </div>
+  <p class="lede">Something behind the skirting board keeps time in the drips and hums of your house. Learn its rhythms without scaring it off.</p>
 </section>
 
 <section class="screen" id="play" hidden>
   <header class="top"><button class="tb back" data-home>‹ House</button><span class="mtitle" id="mTitle"></span><button class="tb" id="mMenu"></button><button class="tb" data-tune>Tune</button></header>
   <section class="log"><h1><span id="lt1"></span><b id="lt2"></b></h1><p id="ll"></p><div id="grid" hidden><div class="ga"></div><div class="gb"></div></div><p class="m" id="lm"></p></section>
-  <div class="stage" id="stage"><img data-art="room" alt=""><canvas id="dial" aria-label="Rhythm dial"></canvas><div class="centre"><div id="ratio"></div><div id="pips"></div><div id="fb"></div></div></div>
+  <div class="stage" id="stage"><img data-art="room" alt=""><div class="leak-print" aria-hidden="true"></div><div class="leak-flame" aria-hidden="true"></div><canvas id="dial" aria-label="Rhythm dial"></canvas><div class="centre"><div id="ratio"></div><div id="pips"></div><div id="fb"></div></div></div>
   <div class="status" id="status" aria-live="polite"></div>
   <div class="wall" aria-hidden="true"><div class="board"><div class="noise" id="noise"></div></div><div class="glow" id="glow"></div></div>
   <div class="ctrl"><div class="pace"><button id="pDn" aria-label="Slower">−</button><span id="paceV">Pace 100%</span><button id="pUp" aria-label="Faster">+</button></div><button class="go" id="go">Begin</button></div>
@@ -82,7 +86,7 @@ hum  x · · x · ·</pre>
   </ul>
 
   <h2>Instruments</h2>
-  <p>In Tune you can swap what your thumbs play: tap drip, kalimba, glass or woodblock on the left; fridge hum, pipe bass, frame drum or floor thump on the right. The pitched ones follow the band's chords, so whatever you play fits. The house itself always drips and hums.</p>
+  <p>In Tune you can swap what your thumbs play: tap drip, kalimba, glass or woodblock on the left; fridge hum, pipe bass, muted guitar, frame drum or floor thump on the right. The pitched ones follow the band's chords, so whatever you play fits. The house itself always drips and hums.</p>
 
   <h2>The maths underneath</h2>
   <ul>

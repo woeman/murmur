@@ -187,32 +187,58 @@
   }
   function drawLanes(x, w, h, d, tt, now) {
     x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h);
-    const lead = 1.7, gap = 10, lw = (w - gap) / 2, hitY = h - 16, top = 6, span = hitY - top;
-    for (let l = 0; l < 2; l++) {
-      const x0 = l ? lw + gap : 0, cxL = x0 + lw / 2;
-      const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, rgba(COL[l], 0)); gr.addColorStop(1, rgba(COL[l], 0.07));
-      x.fillStyle = gr; x.fillRect(x0, 0, lw, h);
-      x.strokeStyle = rgba(COL[l], 0.55); x.lineWidth = 2; x.beginPath(); x.moveTo(x0 + 8, hitY); x.lineTo(x0 + lw - 8, hitY); x.stroke();
-      x.strokeStyle = rgba(COL[l], 0.25); x.lineWidth = 1; x.beginPath(); x.arc(cxL, hitY, 13, 0, 7); x.stroke();
+    const lead = 1.7, top = h * 0.19, hitY = h - 12, span = hitY - top;
+    const depthAt = dt => 1 - dt / lead;
+    const widthAt = depth => w * (0.35 + 0.65 * depth);
+    const laneX = (lane, depth) => w / 2 + (lane ? 1 : -1) * widthAt(depth) / 4;
+    const line = (left, right, y, color, weight) => {
+      x.strokeStyle = color; x.lineWidth = weight;
+      x.beginPath(); x.moveTo(left, y); x.lineTo(right, y); x.stroke();
+    };
+    // Cover the printed lanes completely. Every visible note comes from the chart.
+    const surface = x.createLinearGradient(0, top, 0, h);
+    surface.addColorStop(0, '#17130f'); surface.addColorStop(1, '#241d17');
+    x.fillStyle = surface; x.strokeStyle = '#927348'; x.lineWidth = 1.5;
+    x.beginPath(); x.moveTo(w * 0.325, top); x.lineTo(w * 0.675, top);
+    x.lineTo(w * 1.025, h); x.lineTo(-w * 0.025, h); x.closePath(); x.fill(); x.stroke();
+    x.strokeStyle = '#58432f'; x.beginPath(); x.moveTo(w / 2, top); x.lineTo(w / 2, h); x.stroke();
+    line(0, w, hitY, '#f1d8a3', 2);
+    for (let lane = 0; lane < 2; lane++) {
+      x.strokeStyle = rgba(COL[lane], 0.65); x.lineWidth = 1.5;
+      x.beginPath(); x.ellipse(laneX(lane, 1), hitY, 17, 6, 0, 0, Math.PI * 2); x.stroke();
     }
-    const yOf = dt => hitY - (dt / lead) * span;
+    const note = (lane, depth, missed) => {
+      const scale = 0.48 + 0.52 * depth;
+      x.save(); x.translate(laneX(lane, depth), top + depth * span); x.scale(scale, scale);
+      drawNote(x, lane, 0, 0, missed ? 0.4 : 1, w / 2, missed);
+      x.restore();
+    };
+    const cy = tt == null ? null : cycleAt(tt);
+    let heat = 0;
+    if (cy && tt >= cy.start && tt < cy.end) {
+      const pulse = (tt - cy.start) / cy.sd;
+      const step = Math.floor(pulse);
+      if (U.accentAt(cy.p, step)) heat = Math.max(0, 1 - (pulse - step) * cy.sd / 0.18);
+    }
+    $('#stage').style.setProperty('--heat', heat.toFixed(2));
     if (tt == null) {
-      const p = M.preview(); prep(p);
-      [p.L, p.R].forEach((list, l) => list.forEach(s => drawNote(x, l, l ? lw + gap + lw / 2 : lw / 2, hitY - (0.18 + (0.75 * s) / p.steps) * span, 1, lw)));
+      const p = M.preview();
+      [p.L, p.R].forEach((list, lane) => list.forEach(step => note(lane, 0.84 - step / p.steps * 0.78, false)));
       return;
     }
-    x.strokeStyle = rgba(COL[1], 0.08); x.lineWidth = 1;
-    for (const cy of E.cycles.values()) { const y = yOf(cy.start - tt); if (y > top && y < hitY) { x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); } }
-    for (let l = 0; l < 2; l++) {
-      const cxL = l ? lw + gap + lw / 2 : lw / 2;
-      for (const n of E.tg[l]) {
-        const dt = n.t - tt; if (n.hit || dt > lead || dt < -0.35) continue;
-        drawNote(x, l, cxL, yOf(dt), n.miss ? 0.35 : 1, lw, n.miss);
+    for (const cy of E.cycles.values()) {
+      const depth = depthAt(cy.start - tt);
+      if (depth > 0 && depth < 1) line((w - widthAt(depth)) / 2, (w + widthAt(depth)) / 2, top + depth * span, '#584733', 1);
+    }
+    for (let lane = 0; lane < 2; lane++) {
+      for (const target of E.tg[lane]) {
+        const dt = target.t - tt;
+        if (!target.hit && dt <= lead && dt >= -0.35) note(lane, depthAt(dt), target.miss);
       }
     }
     for (const f of E.fx) {
       const k = (now - f.t0) / 500; if (k > 1) continue;
-      const cxL = f.l ? lw + gap + lw / 2 : lw / 2;
+      const cxL = laneX(f.l, 1);
       if (f.k === 'stray') { x.fillStyle = rgba(RED, 1 - k); x.beginPath(); x.arc(cxL + (f.l ? -1 : 1) * 22, hitY, 3, 0, 7); x.fill(); continue; }
       x.strokeStyle = f.k === 'miss' ? rgba(RED, 1 - k) : rgba(COL[f.l], 1 - k); x.lineWidth = f.k === 'tight' ? 2.5 : 1.5;
       x.beginPath(); x.arc(cxL, hitY, 14 + k * 26, 0, 7); x.stroke();
@@ -224,7 +250,7 @@
     x.fillStyle = rgba(c, 0.16 * a); x.beginPath(); x.arc(cxL, y - (l ? 0 : 4), 20, 0, 7); x.fill();
     x.fillStyle = rgba(c, a); x.strokeStyle = rgba(c, a);
     if (!l) { dropPath(x, cxL, y, 9); x.fill(); }
-    else { const bw = Math.min(70, lw * 0.42); x.beginPath(); x.moveTo(cxL - bw / 2 + 5, y - 5); x.arcTo(cxL + bw / 2, y - 5, cxL + bw / 2, y + 5, 5); x.arcTo(cxL + bw / 2, y + 5, cxL - bw / 2, y + 5, 5); x.arcTo(cxL - bw / 2, y + 5, cxL - bw / 2, y - 5, 5); x.arcTo(cxL - bw / 2, y - 5, cxL + bw / 2, y - 5, 5); x.closePath(); x.lineWidth = 2; x.stroke(); }
+    else { const bw = Math.min(70, lw * 0.42); x.beginPath(); x.moveTo(cxL - bw / 2 + 5, y - 5); x.arcTo(cxL + bw / 2, y - 5, cxL + bw / 2, y + 5, 5); x.arcTo(cxL + bw / 2, y + 5, cxL - bw / 2, y + 5, 5); x.arcTo(cxL - bw / 2, y + 5, cxL - bw / 2, y - 5, 5); x.arcTo(cxL - bw / 2, y - 5, cxL + bw / 2, y - 5, 5); x.closePath(); x.fill(); }
   }
 
   /* ---------- modes ---------- */
@@ -600,6 +626,12 @@
     };
     tryNext(0);
   }
+  const sleeve = $('#sleeve');
+  const revealSleeve = () => $('#matchbox').classList.toggle('printed', sleeve.naturalWidth > 0);
+  sleeve.addEventListener('load', revealSleeve);
+  sleeve.addEventListener('error', revealSleeve);
+  if (sleeve.complete) revealSleeve();
+
   $$('img[data-art]').forEach(loadArt);
 
   /* ---------- wiring ---------- */
@@ -655,7 +687,7 @@
     }
     E.fx = E.fx.filter(f => now - f.t0 < 650);
     if (M && M.frame) M.frame(dt);
-    if (screenName === 'home' && !$('#hero').classList.contains('has-art')) {
+    if (screenName === 'home' && !$('#matchbox').classList.contains('printed') && !$('#hero').classList.contains('has-art')) {
       const s = fit(hero); drawDial(hctx, s.w, s.h, s.d, heroP, (now / 4200) % 1, 4.2, {});
     } else if (M) {
       const s = fit(cv), tt = E.on && ac ? ac.currentTime - lat() : null;

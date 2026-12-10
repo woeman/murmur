@@ -28,6 +28,7 @@ window.DT = window.DT || {};
   }
   const against = (a, b, cd) => { const n = lcm(a, b); return { steps: n, L: even(a, n), R: even(b, n), sd: cd / n, q: a + ' : ' + b }; };
   // ev: 1 = left on every pulse and right on group starts; 0 = left on group starts and right on beat one.
+  const accentAt = (p, step) => (p.L.length === p.steps && p.R.length ? p.Rs : p.Ls).has(step);
   const meter = (g, sd, ev) => { const n = sum(g), s = starts(g); return { steps: n, L: ev ? range(n) : s, R: ev ? s : [0], sd, q: n + '/8' }; };
   const eu = (k, n, R, sd, q) => ({ steps: n, L: euclid(k, n), R, sd, q: q || 'E(' + k + ',' + n + ')' });
   const RITE = [3, 3, 2, 3, 3, 2, 3, 3, 2, 3, 2, 2];
@@ -91,9 +92,9 @@ window.DT = window.DT || {};
       { p: meter([3, 2], 0.26, 0), cycles: 8, band: [], say: 'Five, cut 3+2. Left on each group, right on one.' },
       { p: meter([2, 3], 0.26, 0), cycles: 8, band: ['pipes'], say: 'Now 2+3. The pipes come in.' },
       { p: meter([2, 2, 3], 0.24, 0), cycles: 8, band: ['pipes'], say: 'Seven: 2+2+3.' },
-      { p: meter([3, 2, 2], 0.24, 0), cycles: 6, band: ['pipes', 'chimes'], say: 'Seven again, long group first.' },
-      { p: meter([2, 2, 3], 0.24, 1), cycles: 6, band: ['pipes', 'chimes', 'kettle'], say: 'Left on every pulse now. Right on each group.' },
-      { p: meter([3, 3, 2], 0.24, 1), cycles: 6, band: ['pipes', 'chimes', 'kettle'], say: 'Eight, cut 3+3+2.' }
+      { p: meter([3, 2, 2], 0.24, 0), cycles: 6, band: ['pipes', 'chimes', 'guitar'], say: 'Muted guitar joins. Seven again, long group first.' },
+      { p: meter([2, 2, 3], 0.24, 1), cycles: 6, band: ['pipes', 'chimes', 'kettle', 'guitar'], say: 'Left on every pulse now. Right on each group.' },
+      { p: meter([3, 3, 2], 0.24, 1), cycles: 6, band: ['pipes', 'chimes', 'kettle', 'guitar'], say: 'Eight, cut 3+3+2.' }
     ] },
     { name: 'Gutter rain', level: 'Steady', desc: 'Euclidean rhythms: the tresillo, the cinquillo and heavier rain.', sections: [
       { p: eu(3, 8, [0, 4], 0.18), cycles: 8, band: [], say: 'Three drops in eight: the tresillo.' },
@@ -156,6 +157,6 @@ window.DT = window.DT || {};
     qRatio(['4 : 3', '5 : 4', '5 : 3'])
   ];
 
-  DT.u = { range, gcd, lcm, even, sum, starts, euclid, gaps, ways, prep, against, meter };
+  DT.u = { range, gcd, lcm, even, sum, starts, euclid, gaps, ways, prep, against, meter, accentAt };
   DT.data = { LOGS, TRACKS, DRIFT, quiz };
 })(window.DT);

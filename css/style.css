@@ -142,3 +142,96 @@ button{font:inherit;color:inherit;cursor:pointer}
 .stat{background:rgba(233,223,199,.04);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .stat b{display:block;font-size:20px;color:var(--amber);white-space:nowrap}
 .stat span{font-size:13px;color:var(--dim)}
+
+/* Printed matchbox sleeve. The five label rows are native buttons. */
+body:has(#matchbox.printed) {
+  background: radial-gradient(ellipse at 50% 35%, #302219 0, #15100d 50%, #0d0a08 85%);
+}
+body:has(.printed)::after { display: none; }
+#home { align-items: center; }
+#home .top { width: 100%; justify-content: flex-end; }
+#home > .top .tb { color: #c5af91; }
+.matchbox { width: 100%; position: relative; flex: 0 0 auto; }
+.sleeve, .match-ember { display: none; }
+.matchbox.printed {
+  width: min(100%, max(362px, calc((100svh - 132px) * 0.667)), 490px);
+  aspect-ratio: 2 / 3;
+  min-height: 515px;
+  margin-block: auto;
+  filter: drop-shadow(0 10px 17px #080503);
+}
+.printed .sleeve { display: block; width: 100%; height: 100%; position: absolute; inset: 0; border-radius: 2.5%; }
+.printed .hero, .printed .mode[data-go="info"] { display: none; }
+.printed .title, .printed .mode > span {
+  position: absolute; width: 1px; height: 1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.printed .modes {
+  position: absolute; inset: 55.85% 8.5% 2.3% 1.25%;
+  padding: 0; display: grid; grid-template-rows: repeat(5, 1fr);
+}
+.printed .mode {
+  position: relative; display: block; width: 100%; min-height: 0;
+  border: 0; background: transparent; color: #24170e;
+}
+.printed .mode:hover, .printed .mode:focus-visible {
+  background: rgba(232, 163, 61, .25);
+  box-shadow: inset 4px 0 #a22c18, inset 0 0 0 2px #6a381d;
+}
+.printed .mode:active { background: rgba(232, 163, 61, .5); }
+.printed .mode em:not(:empty) {
+  position: absolute; right: 1%; top: 50%; transform: translateY(-50%);
+  padding: 2px 4px; font-size: clamp(9px, 2.1vw, 11px); color: #f5deae; background: #39251b;
+}
+#home .lede {
+  width: min(100%, 455px); flex: 0 0 auto; padding: 12px 5px calc(12px + env(safe-area-inset-bottom, 0px));
+  margin: 0; color: #c8b79c; font-size: 12px; text-align: center; line-height: 1.5;
+}
+.printed .match-ember {
+  display: block; pointer-events: none; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 9% 7% at 43% 29%, #ffc35480, transparent);
+  mix-blend-mode: screen; animation: match-breathe 3.8s ease-in-out infinite alternate;
+}
+@keyframes match-breathe { from { opacity: .15; } to { opacity: .85; } }
+
+/* The print supplies the house and instruments. Canvas supplies all targets. */
+.leak-print, .leak-flame { display: none; }
+.m-leak .stage { overflow: hidden; border: 1px solid #64513a; background: #1b1711; min-height: 160px; }
+.m-leak .stage > img { display: none; }
+.m-leak .leak-print, .m-leak .leak-flame {
+  position: absolute; inset: 0; display: block; pointer-events: none;
+  background: url('../art/leak-label.webp') 50% 55.5% / 100% 186.6% no-repeat;
+}
+.m-leak .leak-flame {
+  clip-path: polygon(72% 0, 100% 0, 100% 17%, 63% 21%, 51% 21%);
+  filter: brightness(1.7) saturate(1.35);
+  opacity: var(--heat, 0);
+}
+.m-leak .centre {
+  inset: 5px auto auto 8px; display: flex; gap: 6px; align-items: baseline;
+  padding: 1px 6px; background: #17110ee8; border-left: 2px solid #bb6c2a; color: var(--bone);
+}
+.m-leak #ratio { font-size: 16px; }
+.m-leak #pips, .m-leak #fb { min-height: 0; margin: 0; font-size: 12px; }
+.m-leak .log { padding: 5px 0 8px; }
+.m-leak .log h1 b { font: italic bold clamp(23px, 6vw, 30px)/1 Georgia, serif; color: #edc291; }
+.m-leak .log p { font-size: 12px; }
+.m-leak .log p.m { margin-top: 1px; }
+.m-leak .status { color: #d7c7ad; min-height: 35px; padding: 4px; font-size: 12px; }
+.m-leak .wall { height: 14px; }
+.m-leak .pads {
+  position: relative; height: auto; min-height: 85px; aspect-ratio: 3.36 / 1; gap: 1%;
+  background: url('../art/leak-label.webp') center bottom / 100% 512% no-repeat;
+}
+.m-leak .pad {
+  border-radius: 4px; border: 0; background: transparent; justify-content: flex-end; padding: 0 0 5px;
+}
+.m-leak .pad b { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.m-leak .pad small { color: #f1dfbd; background: #201710; line-height: 1.3; font-size: 10px; padding: 0 4px; }
+.m-leak .pad.hit { box-shadow: inset 0 0 0 3px #f5cb80; background: #ffca5938; }
+.m-leak .pad:focus-visible, .m-leak .go:focus-visible { outline: 3px solid var(--bone); outline-offset: -3px; }
+@media (prefers-reduced-motion: reduce) {
+  .printed .match-ember { animation: none; opacity: .3; }
+  .m-leak .leak-flame { display: none; }
+  .m-leak .pad { transition: none; transform: none; }
+}

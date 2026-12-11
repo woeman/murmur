@@ -49,7 +49,7 @@
 <section class="screen" id="play" hidden>
   <header class="top"><button class="tb back" data-home>‹ House</button><span class="mtitle" id="mTitle"></span><button class="tb" id="mMenu"></button><button class="tb" data-tune>Tune</button></header>
   <section class="log"><h1><span id="lt1"></span><b id="lt2"></b></h1><p id="ll"></p><div id="grid" hidden><div class="ga"></div><div class="gb"></div></div><p class="m" id="lm"></p></section>
-  <div class="stage" id="stage"><img data-art="room" alt=""><div class="leak-print" aria-hidden="true"></div><div class="leak-flame" aria-hidden="true"></div><canvas id="dial" aria-label="Rhythm dial"></canvas><div class="centre"><div id="ratio"></div><div id="pips"></div><div id="fb"></div></div></div>
+  <div class="stage" id="stage"><img data-art="room" alt=""><div class="leak-print" aria-hidden="true"></div><div class="leak-flame" aria-hidden="true"></div><div class="stamp-pop" aria-hidden="true"><img alt=""></div><canvas id="dial" aria-label="Rhythm dial"></canvas><div class="centre"><div id="ratio"></div><div id="pips"></div><div id="fb"></div></div></div>
   <div class="status" id="status" aria-live="polite"></div>
   <div class="wall" aria-hidden="true"><div class="board"><div class="noise" id="noise"></div></div><div class="glow" id="glow"></div></div>
   <div class="ctrl"><div class="pace"><button id="pDn" aria-label="Slower">−</button><span id="paceV">Pace 100%</span><button id="pUp" aria-label="Faster">+</button></div><button class="go" id="go">Begin</button></div>
@@ -112,18 +112,21 @@ hum  x · · x · ·</pre>
 
 <div class="sheet" id="sLogs" hidden><div>
   <div class="sh"><h2>Field logs</h2><button class="tb" data-close>Close</button></div>
+  <div class="card-art"><img data-art="cards/logs" alt="" loading="lazy"></div>
   <p>Ten patterns hidden in the house. On the last clean cycle the house goes quiet and you carry it alone.</p>
   <div id="logList"></div>
 </div></div>
 
 <div class="sheet" id="sTracks" hidden><div>
   <div class="sh"><h2>Leak tracks</h2><button class="tb" data-close>Close</button></div>
+  <div class="card-art"><img data-art="cards/leak" alt="" loading="lazy"></div>
   <p>Each track builds, section by section, and the band joins as it goes.</p>
   <div id="trackList"></div>
 </div></div>
 
 <div class="sheet" id="sBench" hidden><div>
   <div class="sh"><h2>Workbench</h2><button class="tb" data-close>Close</button></div>
+  <div class="card-art"><img data-art="cards/workbench" alt="" loading="lazy"></div>
   <p>Nobody is listening here. Build a pattern, load it onto the dial and play.</p>
   <div class="seg" id="bMode"><button data-m="against">Against</button><button data-m="meter">Meter</button></div>
   <div id="bAgainst">
@@ -143,7 +146,9 @@ hum  x · · x · ·</pre>
 
 <div class="sheet" id="sTune" hidden><div>
   <div class="sh"><h2>Tune</h2><button class="tb" data-close>Close</button></div>
-  <div class="opt col"><span>House band<small>Jungle: breaks cut to each meter, dark jazzy chords, salsa percussion, 808s. Techno: evil, driving, with hats everywhere. Kitchen: the original pipes, chimes and kettle.</small></span><div class="seg" id="oStyle"><button data-s="jungle">Jungle</button><button data-s="techno">Techno</button><button data-s="kitchen">Kitchen</button></div></div>
+  <div class="card-art"><img data-art="cards/tune" alt="" loading="lazy"></div>
+  <p class="card-lede">Pick what your thumbs play and how the house band sounds.</p>
+  <div class="opt col"><span>House band<small>Jungle: breaks cut to each meter, dark jazzy chords, salsa percussion, 808s. Techno: evil, driving, with hats everywhere. Kitchen: the original pipes, chimes and kettle.</small></span><div class="seg" id="oStyle"><button data-s="jungle">Jungle</button><button data-s="techno">Techno</button><button data-s="kitchen"><img class="tok" data-art="tokens/wind-chimes" alt="" loading="lazy"><img class="tok" data-art="tokens/kettle" alt="" loading="lazy">Kitchen</button></div></div>
   <div class="opt col"><span>Chords<small>The chord progression the Jungle band plays, one chord per cycle. Rotation moves through all three, resting on a D pedal between them.</small></span><div class="seg" id="oProg"></div></div>
   <div class="opt col"><span>Bass<small>The bass that plays around the keys in the Jungle band.</small></span><div class="seg" id="oBass"></div></div>
   <div class="opt col"><span>Keys<small>The electric keyboard in the Jungle band. Tap one to hear it.</small></span><div class="seg" id="oKeys"></div></div>

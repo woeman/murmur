@@ -52,6 +52,23 @@ Toned down matters more than detail. If a result is busy, ask ChatGPT for "half 
 - **`log-09`** Cascade: a hallway clock's pendulum mid-swing and drops spilling down a staircase.
 - **`log-10`** The Evening Rite: the skirting board at dusk with a long thin line of warm light behind it and many tiny lights in a row.
 
+### Matchbox-label set (added Dec 2026)
+
+These use the matchbox-label style of `art/matchbox.webp` rather than the style block above.
+
+| File | Size | Where it shows |
+|---|---|---|
+| `art/cards/logs.png`, `leak`, `workbench`, `tune` | 1080 × 1350 | Beside the intro of the Field logs, Leak tracks, Workbench and Tune sheets |
+| `art/cards/eavesdrop.png`, `quiet-hours` and the four above | 1080 × 1350 | On wide screens, the left-hand print while that mode is open |
+| `art/rooms/leaking-hallway.png` | 1080 × 1920 | Behind the dial in Loops |
+| `art/rooms/listening-wall.png` | 1080 × 1920 | Behind the dial in Eavesdrop |
+| `art/rooms/kitchen-3am.png` | 1080 × 1920 | Behind the dial in Quiet hours |
+| `art/tokens/kalimba.png`, `glass`, `pipe-bass`, `frame-drum` | 512 × 512, transparent | Beside those sounds in Tune |
+| `art/tokens/wind-chimes.png`, `kettle` | 512 × 512, transparent | On the Kitchen band button in Tune |
+| `art/stamps/perfect.png`, `good` | 512 × 512, transparent | A quick stamp on each Leak hit (off when effects are off) |
+
+Still wanted: `art/cards/loops.png`, `art/mode-loops.png`, `art/tokens/muted-guitar.png`, a clean `art/stamps/miss.png`, and an app icon.
+
 ## Consistency tips
 
 - Generate all ten log sketches in one ChatGPT conversation so the style stays the same, and say "same style as before" each time.

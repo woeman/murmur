@@ -361,3 +361,6 @@ body:has(.printed:not([hidden]))::before{opacity:.5}
 #sLogs>div{background:linear-gradient(rgba(18,13,9,.86),rgba(18,13,9,.93)),var(--tex,none) center/cover,var(--panel)}
 #home .shelf{width:min(100%,455px);flex:0 0 auto;padding:0 5px}
 .caught{text-align:center;margin:4px 0 10px}.caught img{display:block;width:min(280px,80%);height:auto;margin:0 auto 4px;border-radius:10px}
+#home .moon{width:min(100%,455px);flex:0 0 auto;display:flex;align-items:center;gap:10px;margin:6px 0 0;padding:0 5px;font-size:13px;color:var(--dim)}
+#home .moon img{width:40px;height:40px;flex:none}
+#home .moon b{display:block;font-size:13px;font-weight:600;color:var(--amber)}

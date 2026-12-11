@@ -575,7 +575,7 @@
       this.ui();
     },
     go() {
-      if (E.on) { halt(); ui.status(this.played >= 8 ? pick(D.ENDS) : 'Paused.'); this.ui(); return; }
+      if (E.on) { halt(); if (this.played >= 8) store.set('quietLong', 1); ui.status(this.played >= 8 ? pick(D.ENDS) : 'Paused.'); this.ui(); return; }
       this.cnt = 0; this.played = 0; if (run()) ui.status(introFor(D.DRIFT[this.k].name)); this.ui();
     },
     ui() {
@@ -791,8 +791,24 @@
     const top = order.find(g => grades.includes(g)); $('#hLeak').textContent = top || '';
     $('#hLoops').textContent = store.get('loops', 0) ? 'all locked' : '';
     const eb = store.get('eaves', 0); $('#hEaves').textContent = eb ? eb + ' / 8' : '';
+    renderShelf();
   }
+  const AWARDS = [
+    ['perfect-leak', 'Perfect leak', 'Play a Leak track Fluent', () => Object.values(best).some(b => b.grade === 'Fluent')],
+    ['loop-master', 'Loop master', 'Lock every part in Loops', () => !!store.get('loops', 0)],
+    ['eavesdropper', 'Eavesdropper', 'Name all eight in Eavesdrop', () => store.get('eaves', 0) >= 8],
+    ['quiet-hours', 'Quiet hours', 'Stay eight cycles in Quiet hours', () => !!store.get('quietLong', 0)],
+    ['seven-nights', 'Seven nights', 'Play on seven different nights', () => store.get('nights', []).length >= 7]
+  ];
+  function renderShelf() {
+    const got = AWARDS.filter(a => a[3]()), have = a => got.includes(a);
+    $('#shelfN').textContent = got.length + ' of ' + AWARDS.length + ' earned. Stamps are kept on this device.';
+    $('#shelf').innerHTML = (got.length ? '' : '<div class="none"><img src="art/empty/achievements.webp" alt="" onerror="this.remove()">Nothing here yet. Ace a Leak track, lock the Loops or sit a while in Quiet hours and its stamp lands on this shelf.</div>') +
+      AWARDS.map(a => '<figure class="' + (have(a) ? 'got' : '') + '">' + '<img src="art/awards/' + a[0] + '.webp" alt="" loading="lazy">' + '<b>' + esc(a[1]) + '</b><br>' + esc(a[2]) + '</figure>').join('');
+  }
+  const TEX = ['lamp-lit-desk', 'quiet-street', 'rain-on-window', 'stars-over-rooftops'];
   function renderLogs() {
+    $('#sLogs > div').style.setProperty('--tex', 'url("art/textures/' + TEX[Math.floor(Date.now() / 864e5) % TEX.length] + '.webp")');
     $('#logList').innerHTML = D.LOGS.map((r, i) => '<button class="row' + (Logs.i === i ? ' cur' : '') + '" data-i="' + i + '"><span class="n">' + pad2(i + 1) + '</span><span>' + esc(r.t) + '</span><span class="q">' + esc(r.p.q) + '</span><i class="d' + (done.has(i) ? ' on' : '') + '"></i></button>').join('');
   }
   $('#logList').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b) return; closeSheets(); Logs.load(+b.dataset.i); });
@@ -959,7 +975,7 @@
   $$('[data-home]').forEach(b => b.addEventListener('click', () => goScreen('home')));
   $$('[data-tune]').forEach(b => b.addEventListener('click', () => { halt(); if (M) M.ui(); renderTune(); $('#calBox').hidden = true; openSheet('#sTune'); }));
   $('#mMenu').onclick = () => { if (M) { if (M !== Quiet) halt(); M.menu(); if (M.ui) M.ui(); } };
-  $('#go').onclick = () => { if (M) M.go(); };
+  $('#go').onclick = () => { if (M) M.go(); const n = store.get('nights', []), d = new Date().toDateString(); if (!n.includes(d)) { n.push(d); store.set('nights', n.slice(-30)); } };
   const pace = d => {
     set.pace = Math.max(50, Math.min(150, set.pace + d)); saveSet(); ui.pace();
     if (!M) return;

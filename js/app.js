@@ -809,7 +809,7 @@
   const TEX = ['lamp-lit-desk', 'quiet-street', 'rain-on-window', 'stars-over-rooftops'];
   function renderLogs() {
     $('#sLogs > div').style.setProperty('--tex', 'url("art/textures/' + TEX[Math.floor(Date.now() / 864e5) % TEX.length] + '.webp")');
-    $('#logList').innerHTML = D.LOGS.map((r, i) => '<button class="row' + (Logs.i === i ? ' cur' : '') + '" data-i="' + i + '"><span class="n">' + pad2(i + 1) + '</span><span>' + esc(r.t) + '</span><span class="q">' + esc(r.p.q) + '</span><i class="d' + (done.has(i) ? ' on' : '') + '"></i></button>').join('');
+    $('#logList').innerHTML = (done.size >= D.LOGS.length ? '<div class="caught"><img src="art/empty/all-caught-up.webp" alt="" onerror="this.remove()"><p>Every log is transcribed. Play any of them again below.</p></div>' : '') + D.LOGS.map((r, i) => '<button class="row' + (Logs.i === i ? ' cur' : '') + '" data-i="' + i + '"><span class="n">' + pad2(i + 1) + '</span><span>' + esc(r.t) + '</span><span class="q">' + esc(r.p.q) + '</span><i class="d' + (done.has(i) ? ' on' : '') + '"></i></button>').join('');
   }
   $('#logList').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b) return; closeSheets(); Logs.load(+b.dataset.i); });
   function renderTracks() {

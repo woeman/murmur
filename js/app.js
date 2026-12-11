@@ -794,6 +794,7 @@
     renderShelf();
   }
   const AWARDS = [
+    ['first-night', 'First night', 'Transcribe your first log', () => done.size > 0],
     ['perfect-leak', 'Perfect leak', 'Play a Leak track Fluent', () => Object.values(best).some(b => b.grade === 'Fluent')],
     ['loop-master', 'Loop master', 'Lock every part in Loops', () => !!store.get('loops', 0)],
     ['eavesdropper', 'Eavesdropper', 'Name all eight in Eavesdrop', () => store.get('eaves', 0) >= 8],
@@ -803,7 +804,7 @@
   function renderShelf() {
     const got = AWARDS.filter(a => a[3]()), have = a => got.includes(a);
     $('#shelfN').textContent = got.length + ' of ' + AWARDS.length + ' earned. Stamps are kept on this device.';
-    $('#shelf').innerHTML = (got.length ? '' : '<div class="none"><img src="art/empty/achievements.webp" alt="" onerror="this.remove()">Nothing here yet. Ace a Leak track, lock the Loops or sit a while in Quiet hours and its stamp lands on this shelf.</div>') +
+    $('#shelf').innerHTML = (got.length ? '' : '<div class="none"><img src="art/empty/achievements.webp" alt="" onerror="this.remove()">Nothing here yet. Finish your first log and its stamp lands on this shelf.</div>') +
       AWARDS.map(a => '<figure class="' + (have(a) ? 'got' : '') + '">' + '<img src="art/awards/' + a[0] + '.webp" alt="" loading="lazy">' + '<b>' + esc(a[1]) + '</b><br>' + esc(a[2]) + '</figure>').join('');
   }
   const TEX = ['lamp-lit-desk', 'quiet-street', 'rain-on-window', 'stars-over-rooftops'];

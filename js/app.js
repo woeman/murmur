@@ -789,7 +789,7 @@
     $('#hLogs').textContent = done.size ? done.size + ' / ' + D.LOGS.length : '';
     const grades = Object.values(best).map(b => b.grade); const order = ['Fluent', 'Clear', 'Muffled', 'Static'];
     const top = order.find(g => grades.includes(g)); $('#hLeak').textContent = top || '';
-    $('#hLoops').textContent = store.get('loops', 0) ? 'all locked' : '';
+    $('#hLoops').textContent = $('#hLoops2').textContent = store.get('loops', 0) ? 'all locked' : '';
     const eb = store.get('eaves', 0); $('#hEaves').textContent = eb ? eb + ' / 8' : '';
     renderShelf(); renderMoon();
   }

@@ -67,7 +67,9 @@ These use the matchbox-label style of `art/matchbox.webp` rather than the style 
 | `art/tokens/wind-chimes.png`, `kettle` | 512 × 512, transparent | On the Kitchen band button in Tune |
 | `art/stamps/perfect.png`, `good` | 512 × 512, transparent | A quick stamp on each Leak hit (off when effects are off) |
 
-Still wanted: `art/cards/loops.png`, `art/mode-loops.png`, `art/tokens/muted-guitar.png`, a clean `art/stamps/miss.png`, and an app icon.
+Also wired: the Loops card (beside the game on wide screens and on the Loops finish screen), the clean Miss stamp on Leak misses, and the muted guitar token (with the chimes, pipes and kettle tokens) on each Leak track that uses it.
+
+Still wanted: an app icon that doesn't use a triangle inside a circle, since that shape is widely read as the Alcoholics Anonymous symbol.
 
 ## Consistency tips
 

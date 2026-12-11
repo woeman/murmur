@@ -464,7 +464,7 @@
       this.score += (pf ? 100 : 60) * (1 + Math.min(3, Math.floor(this.combo / 10)));
       this.trust = Math.min(100, this.trust + 3); ui.centre(null, null, pf ? 'Perfect' : 'Good'); stamp(pf ? 'perfect' : 'good'); this.ui();
     },
-    onMiss() { this.miss++; this.combo = 0; this.trust -= 4; ui.centre(null, null, 'Miss'); this.check(); this.ui(); },
+    onMiss() { this.miss++; this.combo = 0; this.trust -= 4; ui.centre(null, null, 'Miss'); stamp('miss'); this.check(); this.ui(); },
     onStray() { this.stray++; this.combo = 0; this.trust -= 2; this.check(); this.ui(); },
     check() { if (this.trust <= 0 && E.on) { halt(); this.trust = 0; this.ui(); ui.status("Too many misses. They've gone quiet."); this.results(true); } },
     onEnd() { this.ui(); this.results(false); },
@@ -684,7 +684,7 @@
     onEnd() {
       const ms = this.hits ? Math.round((this.err / this.hits) * 1000) : 0;
       if (this.from === 0) store.set('loops', 1);
-      results({ title: 'The whole house is playing', text: 'Every part locked, through four, seven and five. Somewhere behind the skirting board, someone is taking notes.',
+      results({ art: 'cards/loops', title: 'The whole house is playing', text: 'Every part locked, through four, seven and five. Somewhere behind the skirting board, someone is taking notes.',
         stats: [[this.locks, 'parts locked'], [this.cycles, 'cycles played'], [ms + ' ms', 'average timing error']],
         a: { label: 'House', fn: () => goScreen('home') }, b: { label: 'Again', fn: () => { this.from = 0; this.reset(); } } });
       this.ui();
@@ -784,7 +784,13 @@
   }
   $('#logList').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b) return; closeSheets(); Logs.load(+b.dataset.i); });
   function renderTracks() {
-    $('#trackList').innerHTML = D.TRACKS.map((t, k) => { const b = best['leak' + k]; return '<button class="row' + (Leak.k === k ? ' cur' : '') + '" data-k="' + k + '"><span class="n">' + esc(t.level) + '</span><span>' + esc(t.name) + '<small>' + esc(t.desc) + '</small></span><span class="q">' + (b ? esc(b.grade) : '') + '</span><i class="d' + (b ? ' on' : '') + '"></i></button>'; }).join('');
+    $('#trackList').innerHTML = D.TRACKS.map((t, k) => { const b = best['leak' + k]; return '<button class="row' + (Leak.k === k ? ' cur' : '') + '" data-k="' + k + '"><span class="n">' + esc(t.level) + '</span><span>' + esc(t.name) + '<small>' + esc(t.desc) + '</small>' + bandToks(t) + '</span><span class="q">' + (b ? esc(b.grade) : '') + '</span><i class="d' + (b ? ' on' : '') + '"></i></button>'; }).join('');
+    $$('#trackList img.tok').forEach(loadArt);
+  }
+  function bandToks(t) {
+    const used = new Set(); t.sections.forEach(s => (s.band || []).forEach(b => used.add(b)));
+    const toks = Object.keys(BAND).filter(b => used.has(b)).map(b => '<img class="tok" data-art="tokens/' + BAND[b] + '" alt="">').join('');
+    return toks ? '<span class="toks">' + toks + '</span>' : '';
   }
   $('#trackList').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b) return; closeSheets(); Leak.load(+b.dataset.k); });
   function renderAnswers(q) {
@@ -876,7 +882,8 @@
 
   /* Each mode gets its own room behind the dial, and its card beside the game on wide screens. */
   const SCENE = { loops: 'rooms/leaking-hallway', eaves: 'rooms/listening-wall', quiet: 'rooms/kitchen-3am' };
-  const CARD = { logs: 'logs', leak: 'leak', eaves: 'eavesdrop', quiet: 'quiet-hours', bench: 'workbench' };
+  const CARD = { logs: 'logs', leak: 'leak', loops: 'loops', eaves: 'eavesdrop', quiet: 'quiet-hours', bench: 'workbench' };
+  const BAND = { chimes: 'wind-chimes', pipes: 'pipe-bass', kettle: 'kettle', guitar: 'muted-guitar' };
   const TOKEN = { kalimba: 'kalimba', glass: 'glass', pipe: 'pipe-bass', drum: 'frame-drum' };
   function findArt(key, cb) {
     const exts = ['webp', 'png', 'jpg'];
@@ -901,7 +908,7 @@
     });
   }
   const stamps = {};
-  ['perfect', 'good'].forEach(k => findArt('stamps/' + k, src => { if (src) stamps[k] = src; }));
+  ['perfect', 'good', 'miss'].forEach(k => findArt('stamps/' + k, src => { if (src) stamps[k] = src; }));
   function stamp(k) {
     if (!stamps[k] || !set.fx || (FXL && FXL.calm.matches) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const box = $('.stamp-pop'), img = box.firstElementChild;

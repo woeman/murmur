@@ -462,7 +462,7 @@
       const pf = Math.abs(bd) <= 0.075; if (pf) this.perf++; else this.good++;
       this.combo++; this.max = Math.max(this.max, this.combo);
       this.score += (pf ? 100 : 60) * (1 + Math.min(3, Math.floor(this.combo / 10)));
-      this.trust = Math.min(100, this.trust + 3); ui.centre(null, null, pf ? 'Perfect' : 'Good'); this.ui();
+      this.trust = Math.min(100, this.trust + 3); ui.centre(null, null, pf ? 'Perfect' : 'Good'); stamp(pf ? 'perfect' : 'good'); this.ui();
     },
     onMiss() { this.miss++; this.combo = 0; this.trust -= 4; ui.centre(null, null, 'Miss'); this.check(); this.ui(); },
     onStray() { this.stray++; this.combo = 0; this.trust -= 2; this.check(); this.ui(); },
@@ -741,12 +741,12 @@
     $$('.screen').forEach(s => (s.hidden = true));
     screenName = name;
     if (MODES[name]) {
-      M = MODES[name]; $('#play').hidden = false; app.className = 'm-' + name;
+      M = MODES[name]; $('#play').hidden = false; app.className = 'm-' + name; dressMode(name);
       $('#mTitle').textContent = M.title; ui.ctx(M.ctxLabel);
       $('#pads').hidden = name === 'eaves'; $('#answers').hidden = name !== 'eaves';
       ui.noise(0); ui.padNames(); ui.pace(); $('#fb').textContent = ''; M.enter();
     } else {
-      M = null; app.className = ''; const s = name === 'info' ? '#info' : '#home'; $(s).hidden = false; $(s).scrollTop = 0;
+      M = null; app.className = ''; dressMode(null); const s = name === 'info' ? '#info' : '#home'; $(s).hidden = false; $(s).scrollTop = 0;
       if (name !== 'info') { screenName = 'home'; renderHome(); }
     }
     const shown = $$('.screen').find(sc => !sc.hidden);
@@ -821,8 +821,9 @@
   $('#bLoad').onclick = () => { closeSheets(); if (M !== Bench) goScreen('bench'); else Bench.load(); };
 
   function renderTune() {
-    const seg = (list, cur) => list.map(v => '<button data-v="' + v + '" aria-pressed="' + (cur === v) + '">' + esc(Snd.names[v]) + '</button>').join('');
+    const seg = (list, cur) => list.map(v => '<button data-v="' + v + '" aria-pressed="' + (cur === v) + '">' + (TOKEN[v] ? '<img class="tok" data-art="tokens/' + TOKEN[v] + '" alt="">' : '') + esc(Snd.names[v]) + '</button>').join('');
     $('#oLv').innerHTML = seg(Snd.left, set.lv); $('#oRv').innerHTML = seg(Snd.right, set.rv);
+    $$('#oLv img.tok, #oRv img.tok').forEach(loadArt);
     $$('#oWin button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === set.win));
     $$('#oStyle button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === set.style));
     $('#oProg').innerHTML = Object.keys(Snd.progNames).map(k => '<button data-p="' + k + '" aria-pressed="' + (set.prog === k) + '">' + esc(Snd.progNames[k]) + '</button>').join('');
@@ -872,6 +873,46 @@
     }, (t0 - ac.currentTime + n * iv + 0.4) * 1000);
   };
   $('#calPad').addEventListener('pointerdown', e => { e.preventDefault(); const ac = Snd.ctx(); if (cal && ac) { cal.taps.push(ac.currentTime); e.currentTarget.classList.add('hit'); const el = e.currentTarget; setTimeout(() => el.classList.remove('hit'), 90); } });
+
+  /* Each mode gets its own room behind the dial, and its card beside the game on wide screens. */
+  const SCENE = { loops: 'rooms/leaking-hallway', eaves: 'rooms/listening-wall', quiet: 'rooms/kitchen-3am' };
+  const CARD = { logs: 'logs', leak: 'leak', eaves: 'eavesdrop', quiet: 'quiet-hours', bench: 'workbench' };
+  const TOKEN = { kalimba: 'kalimba', glass: 'glass', pipe: 'pipe-bass', drum: 'frame-drum' };
+  function findArt(key, cb) {
+    const exts = ['webp', 'png', 'jpg'];
+    const tryNext = k => {
+      if (k >= exts.length) return cb(null);
+      const im = new Image();
+      im.onload = () => cb(im.src); im.onerror = () => tryNext(k + 1);
+      im.src = 'art/' + key + '.' + exts[k];
+    };
+    tryNext(0);
+  }
+  let cardFor = null;
+  function dressMode(name) {
+    const room = $('#stage > img[data-art]'), key = (name && SCENE[name]) || 'room';
+    if (room.dataset.art !== key) { room.dataset.art = key; room.classList.toggle('scene', key !== 'room'); loadArt(room); }
+    cardFor = name;
+    const prints = $('.house-prints'), card = name && CARD[name];
+    if (!card || !matchMedia('(min-width: 960px)').matches) { prints.style.removeProperty('--mode-card'); return; }
+    findArt('cards/' + card, src => {
+      if (cardFor !== name) return;
+      if (src) prints.style.setProperty('--mode-card', 'url("' + src + '")'); else prints.style.removeProperty('--mode-card');
+    });
+  }
+  const stamps = {};
+  ['perfect', 'good'].forEach(k => findArt('stamps/' + k, src => { if (src) stamps[k] = src; }));
+  function stamp(k) {
+    if (!stamps[k] || !set.fx || (FXL && FXL.calm.matches) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = $('.stamp-pop'), img = box.firstElementChild;
+    if (img.getAttribute('src') !== stamps[k]) img.src = stamps[k];
+    if (box.animate) box.animate([
+      { opacity: 0, transform: 'translate(-50%,-50%) scale(1.35) rotate(-8deg)' },
+      { opacity: 1, transform: 'translate(-50%,-50%) scale(1) rotate(-4deg)', offset: 0.18 },
+      { opacity: 1, transform: 'translate(-50%,-50%) scale(1) rotate(-4deg)', offset: 0.7 },
+      { opacity: 0, transform: 'translate(-50%,-50%) scale(.96) rotate(-4deg)' }
+    ], { duration: 460, easing: 'ease-out' });
+  }
 
   /* ---------- art: drop images into art/ and they appear ---------- */
   function loadArt(img) {

@@ -914,7 +914,7 @@
   const SCENE = { loops: 'rooms/leaking-hallway', eaves: 'rooms/listening-wall', quiet: 'rooms/kitchen-3am' };
   const CARD = { logs: 'logs', leak: 'leak', loops: 'loops', eaves: 'eavesdrop', quiet: 'quiet-hours', bench: 'workbench' };
   const BAND = { chimes: 'wind-chimes', pipes: 'pipe-bass', kettle: 'kettle', guitar: 'muted-guitar' };
-  const TOKEN = { kalimba: 'kalimba', glass: 'glass', pipe: 'pipe-bass', drum: 'frame-drum' };
+  const TOKEN = { drip: 'tap-drip', fridge: 'fridge-hum', kalimba: 'kalimba', glass: 'glass', pipe: 'pipe-bass', drum: 'frame-drum' };
   function findArt(key, cb) {
     const exts = ['webp', 'png', 'jpg'];
     const tryNext = k => {

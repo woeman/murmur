@@ -791,7 +791,7 @@
     const top = order.find(g => grades.includes(g)); $('#hLeak').textContent = top || '';
     $('#hLoops').textContent = store.get('loops', 0) ? 'all locked' : '';
     const eb = store.get('eaves', 0); $('#hEaves').textContent = eb ? eb + ' / 8' : '';
-    renderShelf();
+    renderShelf(); renderMoon();
   }
   const AWARDS = [
     ['first-night', 'First night', 'Transcribe your first log', () => done.size > 0],
@@ -801,6 +801,13 @@
     ['quiet-hours', 'Quiet hours', 'Stay eight cycles in Quiet hours', () => !!store.get('quietLong', 0)],
     ['seven-nights', 'Seven nights', 'Play on seven different nights', () => store.get('nights', []).length >= 7]
   ];
+  // Tonight's moon, worked out from the date alone (mean lunar month from the new moon of 6 Jan 2000).
+  const MOON = [['new', 'New moon'], ['waxing-crescent', 'Waxing crescent'], ['first-quarter', 'First quarter'], ['waxing-gibbous', 'Waxing gibbous'], ['full', 'Full moon'], ['waning-gibbous', 'Waning gibbous'], ['last-quarter', 'Last quarter'], ['waning-crescent', 'Waning crescent']];
+  function renderMoon() {
+    const S = 29.530588853, age = (((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) % S + S) % S;
+    const m = MOON[Math.round(age / S * 8) % 8], lit = Math.round((1 - Math.cos(2 * Math.PI * age / S)) / 2 * 100);
+    $('#moon').innerHTML = '<img src="art/moon/' + m[0] + '.webp" alt="" width="40" height="40" onerror="this.remove()"><span><b>Tonight\'s moon</b>' + esc(m[1]) + ', ' + lit + '% lit</span>';
+  }
   function renderShelf() {
     const got = AWARDS.filter(a => a[3]()), have = a => got.includes(a);
     $('#shelfN').textContent = got.length + ' of ' + AWARDS.length + ' earned. Stamps are kept on this device.';

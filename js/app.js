@@ -474,7 +474,7 @@
       const lines = { Fluent: 'Every drop read. They will be talking about this for weeks.', Clear: 'Clear enough to transcribe. A few drops lost to the carpet.', Muffled: 'They caught the gist through the wall.', Static: 'Mostly noise, but they heard you trying.' };
       if (!failed) { const key = 'leak' + this.k, b = best[key]; if (!b || this.score > b.score) { best[key] = { score: this.score, acc, grade }; store.set('best', best); } }
       results({ title: failed ? 'They went quiet' : this.tr.name + ': ' + grade,
-        text: failed ? 'The drops kept falling, but nobody was listening any more. Try a lower pace or a more generous timing window in Tune.' : lines[grade],
+        text: failed ? 'The drops kept falling, but nobody was listening any more. Try a lower pace or a more generous timing window in Tune.' : lines[grade] + ' ' + pick(D.ENDS),
         stats: [[this.score.toLocaleString('en'), 'score'], [acc + '%', 'accuracy'], [this.max, 'best combo'], [this.perf, 'perfect'], [this.good, 'good'], [this.miss, 'missed']],
         a: { label: 'Tracks', fn: () => this.menu() }, b: { label: 'Play again', fn: () => this.go() } });
     },
@@ -519,6 +519,7 @@
       halt(); const n = this.qs.length, b = store.get('eaves', 0); if (this.right > b) store.set('eaves', this.right);
       results({ title: this.right + ' of ' + n,
         text: this.right === n ? 'Every pattern named. You could pass for one of them.' : this.right >= n * 0.75 ? 'Sharp ears. The wall is getting thinner.' : this.right >= n / 2 ? 'Half the house makes sense now.' : 'Thick walls tonight. Try Quiet hours, then come back.',
+        more: pick(D.ENDS),
         stats: [[this.right + ' / ' + n, 'this round'], [Math.max(b, this.right) + ' / ' + n, 'best']],
         a: { label: 'House', fn: () => goScreen('home') }, b: { label: 'New round', fn: () => this.round() } });
     },
@@ -530,15 +531,27 @@
     leave() { Snd.setWall(false); }
   };
 
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  // Night notes: a fresh one each time the house drifts, unseen ones first.
+  const notesSeen = new Set(store.get('notes', []));
+  function nightNote() {
+    let pool = D.NOTES.map((_, i) => i).filter(i => !notesSeen.has(i));
+    if (!pool.length) { notesSeen.clear(); pool = D.NOTES.map((_, i) => i); }
+    const i = pick(pool); notesSeen.add(i); store.set('notes', [...notesSeen]); return D.NOTES[i];
+  }
+  function introFor(name) {
+    const fit = D.INTROS.filter(r => r.only === name);
+    return pick(fit.length && Math.random() < 0.5 ? fit : D.INTROS.filter(r => !r.only)).x;
+  }
   const Quiet = {
     id: 'quiet', title: 'Quiet hours', ctxLabel: 'Hold', slow: 1.15,
-    enter() { this.k = 0; this.hold = false; this.level = 0; this.cnt = 0; this.show(); ui.status('No score and no fail. Press Begin and join in whenever you like.'); this.ui(); },
-    show() { const d = D.DRIFT[this.k]; ui.log('Now playing', d.name, 'The house drifts to a new pattern every so often. Play along and others join you.', d.math, gridOf(prep(d.p))); ui.centre(d.p.q); },
+    enter() { this.k = 0; this.hold = false; this.level = 0; this.cnt = 0; this.played = 0; this.show(); ui.status('No score and no fail. Press Begin and join in whenever you like.'); this.ui(); },
+    show() { const d = D.DRIFT[this.k]; ui.log('Now playing', d.name, nightNote().x, d.math, gridOf(prep(d.p))); ui.centre(d.p.q); },
     preview() { return prep(D.DRIFT[this.k].p); },
     pattern(c) {
       if (c > 0) {
         const cur = prep(D.DRIFT[this.k].p), cd = cur.steps * cur.sd * paceMul();
-        this.cnt++;
+        this.cnt++; this.played++;
         if (!this.hold && this.cnt >= Math.max(4, Math.round(18 / cd))) {
           this.cnt = 0; this.k = (this.k + 1) % D.DRIFT.length;
           const name = D.DRIFT[this.k].name;
@@ -562,8 +575,8 @@
       this.ui();
     },
     go() {
-      if (E.on) { halt(); ui.status('Paused.'); this.ui(); return; }
-      this.cnt = 0; if (run()) ui.status('Listen, then join in whenever you like.'); this.ui();
+      if (E.on) { halt(); ui.status(this.played >= 8 ? pick(D.ENDS) : 'Paused.'); this.ui(); return; }
+      this.cnt = 0; this.played = 0; if (run()) ui.status(introFor(D.DRIFT[this.k].name)); this.ui();
     },
     ui() {
       ui.go(E.on ? 'Pause' : 'Begin', E.on); ui.centre(null, this.level ? ui.pips(6, this.level) : '', '');
@@ -764,7 +777,7 @@
   function results(o) {
     const img = $('#dArt');
     if (o.art) { img.dataset.art = o.art; loadArt(img); } else { img.hidden = true; img.removeAttribute('src'); }
-    $('#dT').textContent = o.title; $('#dP').textContent = o.text || '';
+    $('#dT').textContent = o.title; $('#dP').textContent = (o.text || '') + (o.more ? ' ' + o.more : '');
     $('#dS').innerHTML = (o.stats || []).map(s => '<div class="stat"><b>' + esc(s[0]) + '</b><span>' + esc(s[1]) + '</span></div>').join('');
     const A = $('#dA'), B = $('#dB');
     A.textContent = o.a.label; B.textContent = o.b.label;

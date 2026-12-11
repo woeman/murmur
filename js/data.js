@@ -199,5 +199,100 @@ window.DT = window.DT || {};
   ];
 
   DT.u = { range, gcd, lcm, even, sum, starts, euclid, gaps, ways, prep, against, meter, accentAt };
-  DT.data = { LOGS, TRACKS, DRIFT, LOOPS, quiz };
+
+  // Night notes, mode intros and end-of-night lines, from text/grok-bank/night-logs.md.
+  // Quiet hours shows a note each time the house drifts. An intro with `only` fits one drift pattern.
+  const NOTES = [
+    {"t": "The Tap", "s": "drip", "m": "calm", "x": "The kitchen tap drips four times, then waits. I count along with it while the kettle cools on the hob. Between the drops the silence feels almost friendly."},
+    {"t": "Fridge Hum", "s": "hum", "m": "calm", "x": "The fridge has settled into a low, steady hum. It started when I closed the door after a glass of milk. Sometimes it pauses, as if listening for the tap to finish its phrase."},
+    {"t": "Pipes Knock", "s": "knock", "m": "odd", "x": "The pipes under the sink gave three short knocks, then one longer. I thought it was the heating coming on. It answered once more after I tapped the cupboard, which felt unnecessary."},
+    {"t": "Floorboard", "s": "creak", "m": "calm", "x": "The floorboard by the hallway door creaks in fives if I step on it just so. Five nail heads catch the light. One gap between them holds a thin line of warm light that was not there earlier."},
+    {"t": "Hall Clock", "s": "tick", "m": "calm", "x": "The hallway clock ticks evenly, pendulum swinging. Its sound reaches the kitchen just as the tap finishes a cycle. They almost line up, then drift apart again."},
+    {"t": "Window Gap", "s": "wind", "m": "odd", "x": "Wind finds a gap in the back window and makes a soft, repeating whistle. Three short notes, then a longer one. It stops the moment I stand up to check the latch."},
+    {"t": "Upstairs", "s": "footstep", "m": "uneasy", "x": "A soft footstep upstairs, then another. The house is empty. The sound stops when I hold my breath, and a small glow appears under the skirting at the top of the stairs."},
+    {"t": "Light Buzz", "s": "buzz", "m": "odd", "x": "The bathroom light buzzes when it is switched on. The buzz rises and falls in a slow pattern of three against two. I leave it off after that."},
+    {"t": "Late Tap", "s": "drip", "m": "odd", "x": "The tap speeds up if I ignore it for too long. Four drips become five for a while, then settle. A faint mark appears in the dust on the sink ledge, like a small triangle."},
+    {"t": "Fridge Judgement", "s": "hum", "m": "odd", "x": "The fridge hums a little louder when I open it for cheese at two in the morning. It drops back the moment the door closes. I apologise under my breath. The hum softens."},
+    {"t": "Radiator Tick", "s": "tick", "m": "calm", "x": "The radiator in the spare room ticks as it cools. Seven ticks, then a longer pause. The last three sit a little further apart. Warm light leaks from underneath it."},
+    {"t": "Gutter", "s": "drip", "m": "calm", "x": "After the rain the gutter drips in threes, spaced as evenly as the length allows. One drop, gap, drop, gap, drop. The last gap is shorter. It feels deliberate."},
+    {"t": "Cupboard", "s": "knock", "m": "odd", "x": "Something knocks once inside the kitchen cupboard, then twice more. The door is shut. When I open it the shelves are still. A tiny point of light winks in the back corner and is gone."},
+    {"t": "Stair Creak", "s": "creak", "m": "uneasy", "x": "The third stair creaks when no one is on it. It does it again while I am in the kitchen. I stay downstairs. A thin glow runs along the skirting under the stairs."},
+    {"t": "Clock and Tap", "s": "tick", "m": "odd", "x": "The clock and the tap fall into three against two for a few minutes. I stop what I am doing and listen. They drift out of phase again, and a small glow appears under the kitchen skirting."},
+    {"t": "Wind Chime", "s": "wind", "m": "calm", "x": "The wind moves the old wind chime on the porch. It rings in fives, then rests. The sound is thin and clear. Nothing else moves."},
+    {"t": "Soft Step", "s": "footstep", "m": "odd", "x": "A soft step in the hallway, then silence. I look out. The floor is empty. In the dust by the skirting there is a small mark, like a circle with a line through it."},
+    {"t": "Socket Buzz", "s": "buzz", "m": "uneasy", "x": "The power point in the lounge buzzes faintly. The buzz stops when I stand in front of it. A warm light shows through the earth slot for a second."},
+    {"t": "Sink Rings", "s": "drip", "m": "calm", "x": "Each drip hits the steel sink and makes a ring. Four rings, then the water settles. The fourth ring is fainter. I watch it until it disappears."},
+    {"t": "Boiler", "s": "hum", "m": "calm", "x": "The boiler hums once, long and low, then settles. It does this every few minutes. The sound fills the cupboard and makes the cups on the shelf tremble slightly."},
+    {"t": "Pipe Answer", "s": "knock", "m": "uneasy", "x": "I tap the pipe under the sink twice. It knocks back three times. I do not tap again. The light under the skirting board brightens for a moment."},
+    {"t": "Door Creak", "s": "creak", "m": "odd", "x": "The pantry door creaks open a finger's width, then stops. No draught. I close it. When I turn back it has opened the same amount again."},
+    {"t": "Pendulum", "s": "tick", "m": "calm", "x": "The pendulum swings and the clock ticks. For a while the ticks group in twos and threes. I almost count them out loud. A tiny lantern-like glow shows behind the gap in the skirting."},
+    {"t": "Gap Whistle", "s": "wind", "m": "odd", "x": "Wind through the letterbox makes a low whistle. It rises and falls with the gusts outside. Sometimes it holds a note that matches the fridge hum exactly."},
+    {"t": "Empty Stairs", "s": "footstep", "m": "uneasy", "x": "Footsteps climb the stairs, slow and careful. I am sitting at the bottom. The sound stops halfway. A row of tiny lights appears along the skirting and then fades."},
+    {"t": "Fridge Cycle", "s": "hum", "m": "odd", "x": "The fridge starts its cycle with a short hum, then a longer one. It does this three times before settling. I have not opened it. The sound feels like it is waiting."},
+    {"t": "Tap Pause", "s": "drip", "m": "odd", "x": "The tap drips, then holds for longer than usual. I wait. It starts again on the same beat as the clock. Something has marked a small triangle in the dust on the counter."},
+    {"t": "Cupboard Soft", "s": "knock", "m": "calm", "x": "A soft knock from inside the cupboard, almost polite. I leave it. When I check later the knock has stopped and a faint glow sits behind the back panel."},
+    {"t": "Clock Drift", "s": "tick", "m": "odd", "x": "The clock ticks steadily, then skips a beat, then continues. It does this twice in a row. I wind it. The skip does not return, but the glow under the skirting is brighter."},
+    {"t": "Night Wind", "s": "wind", "m": "calm", "x": "The wind moves through the eaves and makes a soft rushing sound. It rises and falls without pattern for a while, then settles into threes. The house feels less empty."},
+    {"t": "Hall Step", "s": "footstep", "m": "odd", "x": "One soft step in the hall, then nothing. I look. Empty. In the dust there is a new mark, a small square with a triangle inside it."},
+    {"t": "Light Dim", "s": "buzz", "m": "uneasy", "x": "The kitchen light buzzes and dims for a second. The buzz continues after the light is steady again. It stops when I turn the light off. A glow remains under the skirting."},
+    {"t": "Double Drip", "s": "drip", "m": "odd", "x": "The tap drips twice close together, then a longer gap, then twice more. It keeps the pattern for several minutes. I do not touch the tap. The pattern holds."},
+    {"t": "Hum and Drip", "s": "hum", "m": "calm", "x": "The fridge hum and the tap drip fall into the same rhythm for a while. The hum lands on the first drip. They stay together longer than I expect. A thin light shows under the board."},
+    {"t": "Pipe Three", "s": "knock", "m": "odd", "x": "The pipes knock in threes, evenly spaced. I count them. On the third set a small light appears in the gap where the pipe enters the wall."},
+    {"t": "Spare Room", "s": "creak", "m": "uneasy", "x": "The spare room floor creaks once, then twice more. I am in the hallway. The door is open. Nothing is inside. The glow under the skirting is steady."},
+    {"t": "Seven Ticks", "s": "tick", "m": "calm", "x": "The clock ticks seven times, then pauses longer. It does this three times. I almost miss the fourth set. A tiny light winks in the gap behind the clock."},
+    {"t": "Letterbox", "s": "wind", "m": "odd", "x": "The letterbox flap lifts and settles with the wind. It does it in a slow four, then a five. No post. The flap stays down after the five."},
+    {"t": "Quiet Step", "s": "footstep", "m": "calm", "x": "A very soft step, almost a brush, along the skirting in the kitchen. I do not turn my head. The sound continues to the corner and stops. A glow remains."},
+    {"t": "Socket Warm", "s": "buzz", "m": "odd", "x": "The socket buzzes warmly, not harshly. The sound is low and even. When I hold my hand near the plate there is no warmth at all. The buzz continues for a minute after I step away."},
+    {"t": "Fridge Pause", "s": "hum", "m": "odd", "x": "The fridge hums, then pauses mid-cycle, then continues. It does this twice. I check the door. It is closed. The hum settles and a glow appears underneath."},
+    {"t": "Answer Knock", "s": "knock", "m": "uneasy", "x": "I knock once on the skirting board. Something knocks back, very soft, from further along. I do not knock again. The light in the gap brightens and holds."},
+    {"t": "Board Gap", "s": "creak", "m": "odd", "x": "The floorboard lifts a fraction and settles with a soft creak. No weight on it. For a moment the gap shows a thin line of warm light, then it closes."},
+    {"t": "Eaves Wind", "s": "wind", "m": "calm", "x": "Wind in the eaves makes a low, continuous sound that rises and falls. It never quite stops. The house feels warmer for it. Tiny lights show in the gaps along the wall."},
+    {"t": "Last Step", "s": "footstep", "m": "odd", "x": "One last soft step in the hallway as I turn the lights off. I pause. The step does not continue. In the dark a row of tiny lights lines the skirting and then fades."},
+    {"t": "Evening Buzz", "s": "buzz", "m": "calm", "x": "The light in the hall buzzes once, low and brief, as I pass. It does not buzz again. Under the skirting a long thin line of warm light stays on after the house is quiet."}
+  ];
+  const INTROS = [
+    {"x": "The house is quiet. Listen before you play."},
+    {"x": "Something is counting under the floor. Keep the rhythm soft."},
+    {"x": "The tap has started. Match it without rushing."},
+    {"x": "A glow waits behind the skirting. Play clean."},
+    {"x": "The fridge hums on the first beat. Join it gently."},
+    {"x": "Wind in the gap keeps time. Follow without forcing."},
+    {"x": "The floorboard creaks in fives. Step lightly.", "only": "Five"},
+    {"x": "Pipes knock once. Answer only if you mean to."},
+    {"x": "The clock ticks evenly. Drift with it."},
+    {"x": "A small light shows in the gap. Do not startle it."},
+    {"x": "The gutter drips after rain. Spread the notes evenly.", "only": "Rain"},
+    {"x": "Something listens behind the wall. Keep the thumbs soft."},
+    {"x": "The radiator cools in sevens. Count the long group last.", "only": "Seven"},
+    {"x": "The house drifts through its patterns. Play along."},
+    {"x": "A mark appears in the dust. Copy the shape in sound."},
+    {"x": "The evening light gathers under the boards. Begin."},
+    {"x": "Soft steps stop when you listen. Continue carefully."},
+    {"x": "The buzz rises and falls. Match the slow pattern."},
+    {"x": "Three against two for a moment. Hold it.", "only": "Two against three"},
+    {"x": "The night is long. Start with the simplest drip.", "only": "Steady drip"}
+  ];
+  const ENDS = [
+    "Dawn finds the skirting board empty. The drips have slowed.",
+    "The glow under the floor holds for a moment, then fades.",
+    "The house settles. Something has logged the pattern.",
+    "The tap stops mid-cycle. A thin light remains in the gap.",
+    "The fridge hum drops to almost nothing. The night is done.",
+    "Footsteps do not return. Tiny lights line the board and go out.",
+    "The clock ticks once more, then rests. The glow stays.",
+    "Wind leaves the gap. The house is quieter than before.",
+    "A small mark in the dust remains. The rest is still.",
+    "The pipes are silent. Warm light pools under the radiator and fades.",
+    "The last drip falls. The rings on the sink disappear.",
+    "The buzz stops. A long line of light under the skirting holds, then dims.",
+    "The floorboard settles. Five nail heads catch the early light.",
+    "Something has counted the whole way. The house is quiet.",
+    "The pendulum slows. A tiny lantern glow winks out behind the wall.",
+    "The night logs are full. Whoever lives behind the boards rests.",
+    "Soft steps end at the corner. The dust mark stays.",
+    "The gutter is dry. Three even gaps remain in memory.",
+    "The kitchen light does not buzz again. Dawn is in the window."
+  ];
+
+  DT.data = { LOGS, TRACKS, DRIFT, LOOPS, quiz, NOTES, INTROS, ENDS };
 })(window.DT);

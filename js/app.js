@@ -970,16 +970,46 @@
     };
     tryNext(0);
   }
+  // The page starts on the printed matchbox, so the plain fallback menu never flashes first.
+  // Only if the picture can't load does the box drop back to the plain list.
   const sleeve = $('#sleeve');
-  const revealSleeve = () => $('#matchbox').classList.toggle('printed', sleeve.naturalWidth > 0);
-  sleeve.addEventListener('load', revealSleeve);
-  sleeve.addEventListener('error', revealSleeve);
-  if (sleeve.complete) revealSleeve();
+  const dropSleeve = () => $('#matchbox').classList.remove('printed');
+  sleeve.addEventListener('error', dropSleeve);
+  if (sleeve.complete && !sleeve.naturalWidth) dropSleeve();
+
+  /* ---------- mode cards: tapping a mode on the box says what it is before you go in ---------- */
+  const INTRO = {
+    logs: { tag: 'The story. Start here.',
+      p: 'Ten rhythms hidden in the house. Listen, then copy each one with your thumbs.',
+      h: 'Tap gently. Tap wildly and they hide.' },
+    leak: { tag: 'Falling notes, like Guitar Hero.',
+      p: 'Drops fall down two lanes. Tap as each one lands.',
+      h: 'Combos score more. Seven tracks, easy to hard.' },
+    eaves: { tag: 'Listen and guess. No tapping.',
+      p: 'A rhythm plays through the wall. Pick its name from the answers.',
+      h: 'Eight questions a round.' },
+    quiet: { tag: 'No score, no fail.',
+      p: 'The house plays slowly. Join in whenever you like, or just listen.',
+      h: 'Play along and the band joins you.' },
+    bench: { tag: 'Build your own.',
+      p: 'Make any rhythm, like 7 against 4, and play it on the dial.',
+      h: 'Nothing is scored.' },
+    loops: { tag: 'Build a song, one part at a time.',
+      p: 'Copy the drums, then bass, keys and a tune.',
+      h: 'Each part keeps playing once you lock it in.' },
+  };
+  function intro(k) {
+    const m = MODES[k], t = INTRO[k], img = $('#smArt');
+    $('#smT').textContent = m.title; $('#smTag').textContent = t.tag; $('#smP').textContent = t.p; $('#smH').textContent = t.h;
+    img.dataset.art = 'cards/' + CARD[k]; loadArt(img);
+    const go = $('#smGo'); go.textContent = 'Play ' + m.title; go.onclick = () => goScreen(k);
+    openSheet('#sMode'); go.focus({ preventScroll: true });
+  }
 
   $$('img[data-art]').forEach(loadArt);
 
   /* ---------- wiring ---------- */
-  $$('[data-go]').forEach(b => b.addEventListener('click', () => goScreen(b.dataset.go)));
+  $$('[data-go]').forEach(b => b.addEventListener('click', () => (b.closest('#home') && INTRO[b.dataset.go]) ? intro(b.dataset.go) : goScreen(b.dataset.go)));
   $$('[data-home]').forEach(b => b.addEventListener('click', () => goScreen('home')));
   $$('[data-tune]').forEach(b => b.addEventListener('click', () => { halt(); if (M) M.ui(); renderTune(); $('#calBox').hidden = true; openSheet('#sTune'); }));
   $('#mMenu').onclick = () => { if (M) { if (M !== Quiet) halt(); M.menu(); if (M.ui) M.ui(); } };

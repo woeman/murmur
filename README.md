@@ -9,7 +9,8 @@ Built for phones first, and it also works on a laptop (F and J for the two thumb
 ## Modes
 
 - **Logs**: the story. Ten patterns, from a steady pulse to 3 against 2, 5/4, 7/8, Euclidean rain, a cascade and the 31/8 Evening Rite. Play clean cycles; on the last one the house goes quiet and you carry it alone. Tap wildly and they hide.
-- **Leak**: falling notes, Guitar Hero style. Drops fall down two lanes onto the skirting board. Perfect and Good hits, combos, a trust meter, and instruments that come in as each track builds. Four tracks.
+- **Leak**: falling notes, Guitar Hero style. Drops fall down two lanes onto the skirting board. Perfect and Good hits, combos, a trust meter, and instruments that come in as each track builds. Seven tracks, easy to hard.
+- **Loops**: a loop station. Lock in the drums, then the bass, the keys and a lead tune, one part at a time; four clean cycles lock a part and it keeps playing while you move on.
 - **Eavesdrop**: ear training. A pattern plays muffled through the wall; name the cut, the ratio or the length. Eight questions a round.
 - **Quiet hours**: the low-key mode. No score, no fail, slower. The house drifts through patterns and the band joins you as you play along. Tune switches the band between Jungle (breakbeats cut to the meter, minor extended chords, salsa percussion, 808s, a cool-jazz vamp in fives), Techno (dark, driving, rolling hats) and Kitchen (wind chimes, pipe bass, kettle drone).
 - **Workbench**: build any polyrhythm (a against b) or meter (groups of 2, 3 and 4), see the maths, and jam with the house band.

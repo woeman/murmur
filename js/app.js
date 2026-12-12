@@ -960,7 +960,10 @@
 
   /* ---------- art: drop images into art/ and they appear ---------- */
   function loadArt(img) {
-    const key = img.dataset.art, exts = ['webp', 'png', 'jpg'];
+    const PNG_ONLY = ['cards/leak', 'cards/logs', 'cards/loops', 'cards/tune', 'cards/workbench', 'home', 'room',
+      'mode-eavesdrop', 'mode-leak', 'mode-logs', 'mode-loops', 'mode-quiet', 'mode-workbench', 'tokens/kettle', 'tokens/wind-chimes'];
+    // These pictures exist only as PNG, so ask for that first and skip a failed WebP request on every load.
+    const key = img.dataset.art, exts = PNG_ONLY.includes(key) ? ['png', 'webp', 'jpg'] : ['webp', 'png', 'jpg'];
     img.hidden = true; if (img.parentElement) img.parentElement.classList.remove('has-art');
     const tryNext = k => {
       if (k >= exts.length) { img.removeAttribute('src'); return; }

@@ -46,13 +46,15 @@
   </nav>
   </div>
   <button class="loops-tag" data-go="loops"><img src="art/mode-loops.png" alt="" width="56" height="56"><span><b>Loops</b><span class="d">Lock in drums, bass, keys and lead, one at a time.</span></span><em id="hLoops2"></em></button>
+  <button class="loops-tag house-tag" id="riteTag"><span class="ico"><svg viewBox="0 0 40 40"><circle cx="20" cy="22" r="13" class="b"/><path d="M20 22 20 12M20 22l7 4"/><path d="M14 4h12" class="b"/></svg></span><span><b>Today's rite</b><span class="d" id="hRiteD">One pattern a day, the same for everyone. One go.</span></span><em id="hRite"></em></button>
+  <button class="loops-tag house-tag" id="houseTag"><span class="ico"><svg viewBox="0 0 40 40"><path d="M6 19 20 7l14 12" class="b"/><path d="M10 17v17h20V17"/><path d="M10 30h20" class="b"/><circle cx="16" cy="32" r="1.2"/><circle cx="21" cy="32.4" r=".9"/></svg></span><span><b>The house</b><span class="d" id="hHouseD">Rooms that open as they trust you, and things left behind the skirting board.</span></span><em id="hHouse"></em></button>
   <p class="lede">Something behind the skirting board keeps time in the drips and hums of your house. Learn its rhythms without scaring it off.</p>
   <p class="moon" id="moon"></p>
   <section class="shelf" aria-labelledby="shelfH"><h2 id="shelfH">Stamps</h2><p class="m" id="shelfN"></p><div id="shelf"></div></section>
 </section>
 
 <section class="screen" id="play" hidden>
-  <header class="top"><button class="tb back" data-home>‹ House</button><span class="mtitle" id="mTitle"></span><button class="tb" id="mMenu"></button><button class="tb" data-tune>Tune</button></header>
+  <header class="top"><button class="tb back" data-home>‹ House</button><span class="mtitle" id="mTitle"></span><button class="tb mic" id="mMic" data-tune hidden aria-label="Mic play is on. Open Tune">Mic</button><button class="tb" id="mMenu"></button><button class="tb" data-tune>Tune</button></header>
   <section class="log"><h1><span id="lt1"></span><b id="lt2"></b></h1><p id="ll"></p><div id="grid" hidden><div class="ga"></div><div class="gb"></div></div><p class="m" id="lm"></p></section>
   <div class="stage" id="stage"><img data-art="room" alt=""><div class="leak-print" aria-hidden="true"></div><div class="leak-flame" aria-hidden="true"></div><div class="stamp-pop" aria-hidden="true"><img alt=""></div><canvas id="dial" aria-label="Rhythm dial"></canvas><div class="centre"><div id="ratio"></div><div id="pips"></div><div id="fb"></div></div></div>
   <div class="status" id="status" aria-live="polite"></div>
@@ -61,6 +63,7 @@
   <div class="pads" id="pads"><button class="pad" id="padL"><b>Drip</b><small id="padLs"></small></button><button class="pad r" id="padR"><b>Hum</b><small id="padRs"></small></button></div>
   <div class="answers" id="answers" hidden></div>
 </section>
+<div class="toast" id="toast" role="status" hidden></div>
 
 <section class="screen info" id="info" hidden>
   <header class="top"><button class="tb back" data-home>‹ House</button><span class="mtitle">How to play</span><span style="width:60px"></span></header>
@@ -93,6 +96,17 @@ hum  x · · x · ·</pre>
     <li><b>Eavesdrop</b> trains your ear. A pattern plays muffled through the wall with the dots hidden, and you name it: which cut of seven, what ratio, how many pulses. Answer and the wall opens so you can see and hear it plainly.</li>
     <li><b>Quiet hours</b> is the low-key way to play. No score, no fail, a slower pace. The house drifts from one pattern to the next and you join in whenever you like. Play along well and the band joins you: in Jungle style, chopped breaks, salsa percussion, an 808 bass and dark jazzy chords; in Techno style, a pounding kick, rolling hats and an acid line; in Kitchen style, wind chimes, pipe bass and a singing kettle. Press Hold to stay on a pattern you like.</li>
     <li><b>Workbench</b> is the sandbox. Set two numbers for a polyrhythm (7 against 4, say), or build a meter from groups of 2, 3 and 4 and see how many ways there are to cut it. Turn on the house band to jam over it.</li>
+    <li><b>Today's rite</b> is one pattern a day, the same for everyone, picked fresh at midnight Sydney time. Easy early in the week, harder towards the weekend, a long odd meter on Sundays. Practise as much as you like, then play the rite once: eight cycles at 100% pace, guided for the first three, faint for the next three, then on your own. You get a card to share: one square per cycle, orange for clean, gold for nearly, dark for rough.</li>
+    <li><b>The house</b> remembers you. Every clean cycle, in any mode, earns a little trust, and finishing things earns more. As trust grows, doors open: the hallway, the laundry, the bathroom and more, each with its own household sounds and its own meter. Settle a room with six clean cycles in a row. Now and then something small is left for you behind the skirting board: a seed, a scrap of notation, a line in the dust. Trust only builds so far each day, so the house opens over weeks. Stay away a week or more and they go a little shy, but you never lose a room or a keepsake, and trust comes back twice as fast.</li>
+  </ul>
+
+  <h2>Playing on a real table</h2>
+  <p>Turn on <b>Play with the mic</b> in Tune and knock on a table, a book or a real drum instead of tapping the screen. The phone listens for each sharp knock. Nothing is recorded or sent; the sound is read on this device and thrown away.</p>
+  <ul>
+    <li><b>Headphones work best.</b> On the speaker, the phone can mistake its own sounds for your knocks.</li>
+    <li><b>Calibrate by knocking</b> once: knock along with twelve clicks and Murmur sets the mic delay and how loud a knock has to be. The meter shows each knock; it has to pass the line.</li>
+    <li><b>Nearest beat</b> gives each knock to whichever layer has a beat closest to it. <b>High and low</b> splits them by sound: a knuckle or fingernail plays the left layer, a palm or fist the right. Use <b>Teach high and low</b> so it learns your two sounds.</li>
+    <li>Eavesdrop ignores the mic, and the mic switches off when you leave the game or lock the phone.</li>
   </ul>
 
   <img class="howto" src="art/onboarding/first-loop.webp" alt="" loading="lazy" onerror="this.remove()">
@@ -181,7 +195,55 @@ hum  x · · x · ·</pre>
     <button class="chip" id="oCal">Calibrate by tapping</button>
     <div id="calBox" hidden><button class="calpad" id="calPad">Tap here on every click</button><p id="calMsg"></p></div>
   </div>
+  <div class="opt col" id="micOpt"><label class="spread"><span>Play with the mic<small>Knock on a table, a book or a real drum instead of the screen. The phone listens for each knock. Nothing is recorded or sent; the sound stays on this device.</small></span><input type="checkbox" id="oMic"></label>
+    <div id="micBox" hidden>
+      <div class="micmeter" aria-hidden="true"><i id="micLvl"></i><b id="micThr"></b></div>
+      <div class="spread"><span>Sensitivity</span><span class="dim">knocks must pass the line</span></div>
+      <input type="range" id="oMicS" min="0" max="100" step="1" aria-label="Mic sensitivity">
+      <div class="line"><span class="lab">Sound out of</span><div class="seg" id="oMicOut"><button data-o="phones">Headphones</button><button data-o="speaker">Speaker</button></div></div>
+      <div class="line"><span class="lab">Knocks play</span><div class="seg" id="oMicSplit"><button data-s="near">Nearest beat</button><button data-s="split">High and low</button></div></div>
+      <div class="line"><button class="chip" id="oMicCal">Calibrate by knocking</button><button class="chip" id="oMicTeach" hidden>Teach high and low</button></div>
+      <div class="spread"><span>Mic delay</span><span id="oMicDv">90 ms</span></div>
+      <input type="range" id="oMicDelay" min="0" max="400" step="5" aria-label="Mic delay">
+      <p id="micMsg"></p>
+    </div>
+  </div>
   <div class="opt"><span>Clear progress and scores</span><button class="chip" id="oReset">Reset</button></div>
+</div></div>
+
+<div class="sheet" id="sHouse" hidden><div>
+  <div class="sh"><h2>The house</h2><button class="tb" data-close>Close</button></div>
+  <p class="house-mood" id="hsMood"></p>
+  <div class="trustbar" aria-hidden="true"><i id="hsBar"></i></div>
+  <p id="hsNext"></p>
+  <h3>Rooms</h3>
+  <p>Each room has its own sounds and its own meter. Six clean cycles in a row settles one.</p>
+  <div id="roomList"></div>
+  <h3>Behind the skirting board</h3>
+  <p class="m" id="keepN"></p>
+  <div class="keeps" id="keepList"></div>
+  <div class="keepview" id="keepView" hidden></div>
+  <p class="dim">Clean cycles in any mode earn trust, up to a limit each day. Stay away for a week or more and they go a little shy, but nothing you have found or opened is lost. Saved on this device.</p>
+</div></div>
+
+<div class="sheet" id="sRite" hidden><div>
+  <div class="sh"><h2>Today's rite</h2><button class="tb" data-close>Close</button></div>
+  <p class="m" id="rtDate"></p>
+  <p class="rite-name" id="rtName"></p>
+  <p class="rite-label" id="rtLabel"></p>
+  <p id="rtMath"></p>
+  <p class="m" id="rtStreak"></p>
+  <div id="rtDone" hidden>
+    <img class="rite-card" id="rtCard" alt="Your result card for today's rite" hidden>
+    <div class="tiles" id="rtTiles"></div>
+    <div class="stats" id="rtStats"></div>
+    <div class="two"><button class="cta" id="rtShare">Share</button><button class="cta alt" id="rtCopy">Copy text</button></div>
+    <button class="cta alt" id="rtSave">Save picture</button>
+    <p id="rtMsg"></p>
+  </div>
+  <button class="cta" id="rtPlay">Play the rite (one go)</button>
+  <button class="cta alt" id="rtPractise">Practise</button>
+  <p class="dim">Everyone gets the same pattern. Practise as often as you like; the rite itself is eight cycles, at 100% pace, once. A new one starts at midnight, Sydney time.</p>
 </div></div>
 
 <div class="sheet" id="sDone" hidden><div>
@@ -194,6 +256,8 @@ hum  x · · x · ·</pre>
 
 <script src="js/sound.js"></script>
 <script src="js/data.js"></script>
+<script src="js/house.js"></script>
+<script src="js/mic.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/app.js"></script>
 <!--/BODY-->

@@ -863,6 +863,31 @@ window.DT = window.DT || {};
     }
   }
 
+  // Rooms in the house: fixed pitches for the room voices, and a quiet background per room.
+  const ROOMF = { kalimba: 659.25, glass: 1318.5, pipe: 110, guitar: 110 };
+  function drone(t, d, f, v, out, type, cut) {
+    const s = osc(type || 'sawtooth', f), fl = ac.createBiquadFilter(), g = ac.createGain();
+    fl.type = 'lowpass'; fl.frequency.value = cut || 240;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + Math.min(0.4, d * 0.3));
+    g.gain.setValueAtTime(v, t + d * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
+    s.connect(fl); fl.connect(g); g.connect(out); s.start(t); s.stop(t + d + 0.25);
+  }
+  function gust(t, d, v, out, f) {
+    const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = nb; s.loop = true; fl.type = 'bandpass'; fl.Q.value = 2.5;
+    fl.frequency.setValueAtTime(f, t); fl.frequency.exponentialRampToValueAtTime(f * 1.6, t + d * 0.5); fl.frequency.exponentialRampToValueAtTime(f, t + d);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + d * 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    s.connect(fl); fl.connect(g); g.connect(out); s.start(t, Math.random() * 0.3); s.stop(t + d + 0.02);
+  }
+  const AMB = {
+    fridge(cy, i, t, out) { if (i === 0) drone(t, cy.end - cy.start, 50, 0.05, out); },
+    clock(cy, i, t, out) { const n = Math.max(2, Math.round(0.5 / cy.sd)); if (i % n === 0) V.tick(t, 1.6, out); },
+    machine(cy, i, t, out) { if (i === 0) { drone(t, cy.end - cy.start, 41, 0.08, out, 'triangle', 160); drone(t, cy.end - cy.start, 82.4, 0.02, out); } },
+    drip(cy, i, t, out) { if ((i * 5 + cy.c * 3) % 7 === 0) V.drip(t + cy.sd * 0.5, 0.12, out); },
+    rain(cy, i, t, out) { for (let k = 0; k < 3; k++) if (Math.random() < 0.55) noiseHit(t + Math.random() * cy.sd, 0.03 + Math.random() * 0.04, out, 3000 + Math.random() * 4000, 3, 0.03, 'bandpass'); },
+    wind(cy, i, t, out) { if (i === 0) gust(t, cy.end - cy.start, 0.05, out, 420 + (cy.c % 3) * 90); }
+  };
+
   DT.sound = {
     style: 'jungle',
     prog: 'rotation',
@@ -909,7 +934,15 @@ window.DT = window.DT || {};
       if (bus && bus._j) { const g = bus._j.mix.gain; g.cancelScheduledValues(t); g.setValueAtTime(bus._j.base * 0.5, t); g.setTargetAtTime(bus._j.base, t + 0.03, 0.06); }
     },
     // The house's guide. Drum patterns (kit) are guided by the boiler's thump and a cupboard's snap instead.
-    guide(l, t, v, out, kit) { (kit ? (l ? V.kick : V.chop) : l ? V.fridge : V.drip)(t, v, out || master); },
+    // A room in the house can bring its own pair of noises instead (gv: [left, right]).
+    guide(l, t, v, out, kit, gv) {
+      if (gv && V[gv[l]]) return V[gv[l]](t, v, out || master, ROOMF[gv[l]]);
+      (kit ? (l ? V.kick : V.chop) : l ? V.fridge : V.drip)(t, v, out || master);
+    },
+    // A room's own noise played by your thumb, at a fixed pitch so it always matches the house.
+    roomPad(name, t, v) { if (V[name]) V[name](t, v, master, ROOMF[name]); },
+    // Each room's background: quiet, so it sits under the drips and hums.
+    room(kind, cy, i, t, out) { if (AMB[kind]) AMB[kind](cy, i, t, out || master); },
     bandStep(list, cy, i, t, out) {
       if (!list || !list.length) return;
       if (this.style === 'jungle') return jungleStep(list, cy, i, t, out);

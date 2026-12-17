@@ -28,6 +28,39 @@
   const lat = () => Snd.latency() + set.delay / 1000;
   const fbText = bd => { const ms = Math.round(bd * 1000); return Math.abs(ms) <= 20 ? 'locked' : ms < 0 ? -ms + ' ms early' : ms + ' ms late'; };
 
+  /* ---------- the house that remembers you, and the mic ---------- */
+  const HS = DT.house, house = new HS.House(store).wake(), MIC = DT.mic;
+  // Extra keepsake lines can be dropped into text/keepsakes.json later; the game works the same without the file.
+  if (location.protocol !== 'file:' && window.fetch) fetch('text/keepsakes.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : [])).then(a => {
+    if (!Array.isArray(a) || !a.length) return;
+    HS.House.addLore(a); house.deliver(HS.dayKey()); house.save(); news(); if (screenName === 'home') renderHome();
+  }).catch(() => {});
+  const rites = store.get('rites', {});
+  const saveRites = () => { const k = Object.keys(rites).sort(); k.slice(0, Math.max(0, k.length - 90)).forEach(x => delete rites[x]); store.set('rites', rites); };
+  Object.assign(set, Object.assign({ mic: false, micS: 55, micOut: 'phones', micSplit: 'near', micDelay: 90, micRatio: 1 }, set));
+  const micOn = () => set.mic && MIC && MIC.on;
+  // Knocks reach us a little after they happen, so wait that long before calling a beat missed.
+  const grace = () => (micOn() ? Math.max(0, set.micDelay / 1000 - lat()) + 0.05 : 0);
+  const toastQ = [];
+  let toastT = 0;
+  function news() {
+    for (const n of house.take()) {
+      if (n.k === 'room') toastQ.push('A door has opened: ' + n.r.name.toLowerCase() + '. Find it in the house.');
+      else if (n.k === 'keep') toastQ.push('Something was left for you behind the skirting board.');
+      else if (n.k === 'warm') toastQ.push('They have warmed to you again.');
+      else if (n.k === 'shy') toastQ.push('You were away ' + n.away + ' days, so they have gone a little shy. Play and they warm back up twice as fast.');
+    }
+    if (!toastT) nextToast();
+    if (screenName === 'home') renderHomeTags();
+  }
+  function nextToast() {
+    const el = $('#toast'), t = toastQ.shift();
+    if (!t) { el.hidden = true; toastT = 0; return; }
+    el.textContent = t; el.hidden = false; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
+    toastT = setTimeout(nextToast, Math.max(3200, t.length * 55));
+  }
+  function earn(type, n) { house.earn(type, n); news(); }
+
   /* ---------- screen helpers ---------- */
   const ui = {
     status(t) { $('#status').textContent = t; },
@@ -56,7 +89,7 @@
   /* ---------- engine: one transport shared by every mode ---------- */
   let M = null;
   const E = { on: false, c: 0, step: 0, nextT: 0, cy: null, cycles: new Map(), tg: [[], []], fx: [], timer: 0, ending: false, endT: 0, to: [], bus: null };
-  const paceMul = () => (100 / set.pace) * ((M && M.slow) || 1);
+  const paceMul = () => (M && M.fixed ? 1 : 100 / set.pace) * ((M && M.slow) || 1);
   function run() {
     const ac = Snd.init();
     if (!ac) { ui.status('Sound is not available in this browser.'); return false; }
@@ -93,7 +126,7 @@
       for (const l of [0, 1]) {
         if ((l ? p.Rs : p.Ls).has(i)) {
           const gv = m.guide ? m.guide(cy, l, i) : 1;
-          if (gv > 0) Snd.guide(l, t, gv, E.bus, p.kit);
+          if (gv > 0) Snd.guide(l, t, gv, E.bus, p.kit, p.gv);
           E.tg[l].push({ t, c: cy.c, i, hit: false, miss: false });
         }
       }
@@ -109,26 +142,45 @@
     for (const cy of E.cycles.values()) { if (tt >= cy.start && tt < cy.end) return cy; if (cy.start <= tt) f = cy; }
     return f;
   }
-  function tap(l) {
-    const ac = Snd.init(); if (!ac || !M) return;
-    if (l === 1 && M.rightOff && M.rightOff()) return;
-    flash(l);
-    if (M.voice) M.voice(l, ac.currentTime); else Snd.pad(l ? set.rv : set.lv, ac.currentTime, 0.9, E.cy ? E.cy.c : 0);
-    if (!E.on || (M.tappable && !M.tappable())) return;
-    const tt = ac.currentTime - lat(), now = performance.now();
-    let hitT = null, bd = 9;
-    for (const x of E.tg[l]) { if (x.hit || x.miss) continue; const d = tt - x.t; if (Math.abs(d) < Math.abs(bd)) { bd = d; hitT = x; } }
-    const cy = hitT ? E.cycles.get(hitT.c) : null;
-    if (hitT && cy && Math.abs(bd) <= cy.win[l]) {
-      hitT.hit = true; cy.hit++; cy.taps++;
-      E.fx.push({ k: Math.abs(bd) < 0.04 ? 'tight' : 'hit', l, i: hitT.i, t0: now });
-      if (M.onHit) M.onHit(cy, l, bd);
+  function nearest(l, tt) {
+    let best = null, bd = 9;
+    for (const x of E.tg[l]) { if (x.hit || x.miss) continue; const d = tt - x.t; if (Math.abs(d) < Math.abs(bd)) { bd = d; best = x; } }
+    return best ? { x: best, d: bd } : null;
+  }
+  // A knock from the mic has no thumb. Give it to whichever layer has a beat closest to it, or to both when they share one.
+  function lanesFor(tt) {
+    if (M.rightOff && M.rightOff()) return [0];
+    const a = nearest(0, tt), b = nearest(1, tt);
+    if (!a || !b) return [b && !a ? 1 : 0];
+    if (Math.abs(a.x.t - b.x.t) < 0.004) return [0, 1];
+    return Math.abs(a.d) <= Math.abs(b.d) ? [0] : [1];
+  }
+  function judgeTap(l, tt, now) {
+    const n = nearest(l, tt), cy = n ? E.cycles.get(n.x.c) : null;
+    if (n && cy && Math.abs(n.d) <= cy.win[l]) {
+      n.x.hit = true; cy.hit++; cy.taps++;
+      E.fx.push({ k: Math.abs(n.d) < 0.04 ? 'tight' : 'hit', l, i: n.x.i, t0: now });
+      if (M.onHit) M.onHit(cy, l, n.d);
     } else {
       const c2 = cycleAt(tt);
       E.fx.push({ k: 'stray', l, fr: c2 ? (((tt - c2.start) / (c2.end - c2.start)) % 1 + 1) % 1 : 0, t0: now });
       if (c2) { c2.stray++; c2.taps++; }
       if (M.onStray) M.onStray(c2, l);
     }
+  }
+  // o.at: when the tap really happened, on the audio clock (the mic knows this); o.silent: the table already made the sound.
+  function tap(l, o) {
+    o = o || {};
+    const ac = Snd.init(); if (!ac || !M) return;
+    if (l === 1 && M.rightOff && M.rightOff()) { if (o.at == null) return; l = 0; }
+    const tt = o.at != null ? o.at : ac.currentTime - lat(), now = performance.now();
+    const ls = l == null ? (E.on ? lanesFor(tt) : [0]) : [l];
+    for (const k of ls) {
+      flash(k);
+      if (!o.silent) { if (M.voice) M.voice(k, ac.currentTime); else Snd.pad(k ? set.rv : set.lv, ac.currentTime, 0.9, E.cy ? E.cy.c : 0); }
+    }
+    if (!E.on || (M.tappable && !M.tappable())) return;
+    for (const k of ls) judgeTap(k, tt, now);
   }
 
   /* ---------- drawing ---------- */
@@ -405,7 +457,7 @@
     },
     unhush() { clearTimeout(this.qt); this.quiet = false; app.classList.remove('hush'); },
     finish() {
-      halt(); done.add(this.i); store.set('done', [...done]); this.streak = this.need; this.ui(); ui.status('Transcribed.');
+      halt(); if (!done.has(this.i)) earn('bonus', 6); done.add(this.i); store.set('done', [...done]); this.streak = this.need; this.ui(); ui.status('Transcribed.');
       const last = this.i >= D.LOGS.length - 1;
       results({ art: 'logs/log-' + pad2(this.i + 1), title: 'Log ' + pad2(this.i + 1) + ' transcribed', text: this.r.out,
         stats: [[done.size + ' / ' + D.LOGS.length, 'logs transcribed']],
@@ -472,7 +524,7 @@
       const all = this.perf + this.good + this.miss || 1, acc = Math.round(((this.perf + this.good * 0.7) / all) * 100);
       const grade = failed ? 'Gone quiet' : acc >= 95 ? 'Fluent' : acc >= 85 ? 'Clear' : acc >= 70 ? 'Muffled' : 'Static';
       const lines = { Fluent: 'Every drop read. They will be talking about this for weeks.', Clear: 'Clear enough to transcribe. A few drops lost to the carpet.', Muffled: 'They caught the gist through the wall.', Static: 'Mostly noise, but they heard you trying.' };
-      if (!failed) { const key = 'leak' + this.k, b = best[key]; if (!b || this.score > b.score) { best[key] = { score: this.score, acc, grade }; store.set('best', best); } }
+      if (!failed) { earn('bonus', { Fluent: 8, Clear: 5, Muffled: 3, Static: 1 }[grade]); const key = 'leak' + this.k, b = best[key]; if (!b || this.score > b.score) { best[key] = { score: this.score, acc, grade }; store.set('best', best); } }
       results({ title: failed ? 'They went quiet' : this.tr.name + ': ' + grade,
         text: failed ? 'The drops kept falling, but nobody was listening any more. Try a lower pace or a more generous timing window in Tune.' : lines[grade] + ' ' + pick(D.ENDS),
         stats: [[this.score.toLocaleString('en'), 'score'], [acc + '%', 'accuracy'], [this.max, 'best combo'], [this.perf, 'perfect'], [this.good, 'good'], [this.miss, 'missed']],
@@ -509,7 +561,7 @@
     onEnd() { this.ui(); if (!this.answered) ui.status('Choose an answer, or listen again.'); },
     answer(j) {
       if (this.answered || !this.q || j >= this.q.options.length) return;
-      this.answered = true; const q = this.q, ok = j === q.ans; if (ok) this.right++;
+      this.answered = true; const q = this.q, ok = j === q.ans; if (ok) { this.right++; earn('bonus', 1); }
       $$('#answers .ans').forEach((b, n) => { b.classList.toggle('ok', n === q.ans); b.classList.toggle('no', n === j && !ok); b.disabled = true; });
       ui.centre(q.p.q, this.right + ' of ' + (this.k + 1) + ' right', '');
       ui.status((ok ? 'Right. ' : 'Not quite: it was ' + q.options[q.ans] + '. ') + q.explain);
@@ -682,7 +734,7 @@
     },
     onHit(cy, l, bd) { this.hits++; this.err += Math.abs(bd); ui.centre(null, null, fbText(bd)); },
     lock() {
-      const was = PART[this.part].name; this.locked.add(this.part); this.locks++; this.lockNext = true; this.streak = 0;
+      const was = PART[this.part].name; this.locked.add(this.part); this.locks++; earn('bonus', 2); this.lockNext = true; this.streak = 0;
       this.part = ORDER.find(x => !this.locked.has(x));
       if (!this.part) { this.phase = 'groove'; this.gc = 0; ui.status(was + ' locked. Every part is in. Listen to the house play.'); }
       else { this.fresh = true; ui.status(was + ' locked. Now the ' + PART[this.part].name.toLowerCase() + ': listen first.'); }
@@ -745,9 +797,227 @@
     menu() { renderBench(); openSheet('#sBench'); }
   };
 
+
+  /* ---------- the house: rooms that open as the Quen come to trust you ---------- */
+  const Room = {
+    id: 'room', title: 'The house', ctxLabel: 'Rooms', ticks: false, need: 6,
+    enter() { this.load(store.get('room', 'kitchen')); },
+    load(id) {
+      halt(); const r = D.ROOMS.find(x => x.id === id && house.isOpen(x)) || D.ROOMS[0];
+      this.r = r; this.p = prep(Object.assign({}, r.p, { gv: r.gv })); this.streak = 0;
+      ui.log('Room ' + (D.ROOMS.indexOf(r) + 1) + ' of ' + D.ROOMS.length, r.name, house.s.settled.includes(r.id) ? r.lines + ' ' + r.settled : r.lines, r.math, gridOf(this.p));
+      ui.centre(this.p.q, '', '');
+      ui.status(house.s.settled.includes(r.id) ? 'Settled. Play here whenever you like.' : 'Press Begin. Six clean cycles in a row settles the room.');
+      store.set('room', r.id); this.ui();
+      $('#padLs').textContent = Snd.names[r.gv[0]] || r.gv[0]; $('#padRs').textContent = Snd.names[r.gv[1]] || r.gv[1];
+    },
+    preview() { return this.p; },
+    pattern() { return this.p; },
+    rightOff() { return !this.p.R.length; },
+    scoring(cy) { return cy.c >= this.listen; },
+    guide(cy) { return cy.c < this.listen ? 1 : this.streak >= 3 ? 0 : 0.5; },
+    voice(l, t) { Snd.roomPad(this.r.gv[l], t, 0.9); },
+    onStep(cy, i, t) { Snd.room(this.r.amb, cy, i, t, E.bus); },
+    go() {
+      if (E.on) { halt(); ui.status('Stopped.'); this.ui(); return; }
+      this.streak = 0; this.listen = this.p.steps * this.p.sd * paceMul() < 2.5 ? 2 : 1;
+      if (run()) ui.status('Listen to the room, then join in.'); this.ui();
+    },
+    judge(cy) {
+      if (!cy.scoring) { if (cy.c === this.listen - 1) ui.status('Join in. Left thumb ' + (Snd.names[this.r.gv[0]] || 'left') + ', right thumb ' + (Snd.names[this.r.gv[1]] || 'right') + '.'); return; }
+      const miss = cy.n - cy.hit, clean = !miss && !cy.stray;
+      this.streak = clean ? this.streak + 1 : 0;
+      if (this.streak >= this.need && !house.s.settled.includes(this.r.id)) { this.settle(); return; }
+      ui.status(clean ? (this.streak === 3 ? 'Clean. The room goes quiet; carry it.' : 'Clean. ' + Math.min(this.streak, this.need) + ' of ' + this.need + '.') : (miss ? 'Missed ' + miss : 'Every beat caught') + (cy.stray ? ', ' + cy.stray + ' stray' : '') + '. Again.');
+      this.ui();
+    },
+    onHit(cy, l, bd) { if (cy.scoring) ui.centre(null, null, fbText(bd)); },
+    settle() {
+      halt(); house.settle(this.r.id); earn('bonus', 5); this.ui();
+      results({ title: this.r.name + ' is settled', text: this.r.settled, more: 'Trust ' + house.s.trust + '.',
+        stats: [[house.s.settled.length + ' / ' + D.ROOMS.length, 'rooms settled'], [house.s.opened.length + ' / ' + D.ROOMS.length, 'rooms open']],
+        a: { label: 'The house', fn: () => this.menu() }, b: { label: 'Keep playing', fn: () => this.go() } });
+    },
+    ui() {
+      ui.go(E.on ? 'Stop' : 'Begin', E.on); ui.centre(null, ui.pips(this.need, Math.min(this.need, this.streak)));
+      ui.glow(house.s.settled.includes(this.r.id) ? 1 : this.streak / this.need); ui.noise(0); $('#padR').disabled = !this.p.R.length;
+    },
+    menu() { renderHouse(); openSheet('#sHouse'); }
+  };
+  const MOODS = [[0, 'Wary'], [30, 'Curious'], [80, 'Used to you'], [150, 'Warming'], [240, 'Trusting'], [350, 'Fond'], [480, 'Close'], [620, 'Family']];
+  const mood = t => MOODS.filter(m => t >= m[0]).pop()[1];
+  const ICON = {
+    seed: '<svg viewBox="0 0 40 40"><path d="M20 7c7 6 8 15 0 26C12 22 13 13 20 7Z"/><path d="M20 12v18" class="b"/></svg>',
+    scrap: '<svg viewBox="0 0 40 40"><path d="M7 9h26l-3 22H9Z" class="b"/><path d="M12 16h3M18 16h2M24 16h3M12 23h2M17 23h5M25 23h2"/></svg>',
+    lore: '<svg viewBox="0 0 40 40"><path d="M6 30h28" class="b"/><path d="M9 24c3-5 5-5 7 0s4 5 7 0 4-5 7 0"/></svg>'
+  };
+  function renderHouse(open) {
+    const s = house.s, nx = house.nextRoom(), nk = house.nextKeep();
+    $('#hsMood').textContent = mood(s.trust) + ' · trust ' + s.trust;
+    const lo = nx ? (D.ROOMS[D.ROOMS.indexOf(nx) - 1] || { at: 0 }).at : 0;
+    $('#hsBar').style.width = (nx ? Math.max(0, Math.min(1, (s.trust - lo) / (nx.at - lo))) * 100 : 100) + '%';
+    const left = house.todayLeft();
+    $('#hsNext').textContent = (nx ? 'Next room at trust ' + nx.at + '. ' : 'Every room is open. ') +
+      (s.shy ? 'They are shy after your time away, so trust comes back twice as fast for the next ' + s.shy + '. ' : '') +
+      (left > 0 ? 'Clean cycles today can still earn ' + left + '.' : 'That is all the trust today can hold. The daily rite still counts.');
+    $('#roomList').innerHTML = D.ROOMS.map((r, k) => {
+      const on = house.isOpen(r), st = s.settled.includes(r.id);
+      return '<button class="row' + (on ? '' : ' locked') + '" data-room="' + r.id + '"' + (on ? '' : ' disabled') + '><span class="n">' + pad2(k + 1) + '</span><span>' + esc(on ? r.name : 'A closed door') +
+        '<small>' + esc(on ? r.lines : 'Opens at trust ' + r.at + '.') + '</small></span><span class="q">' + (on ? esc(r.p.q) : '') + '</span><i class="d' + (st ? ' on' : '') + '"></i></button>';
+    }).join('');
+    const ks = house.left();
+    $('#keepList').innerHTML = ks.length ? ks.map(k => '<button class="keep' + (k.isNew ? ' new' : '') + '" data-k="' + k.i + '">' + (ICON[k.kind] || ICON.lore) + '<span>' + esc(k.name) + '</span></button>').join('')
+      : '<p class="none">Nothing yet. Play cleanly and something small may be left out for you.</p>';
+    $('#keepN').textContent = ks.length ? ks.length + ' found.' + (nk != null ? ' The next might come at trust ' + nk + ', one a day at most.' : '') : '';
+    $('#keepView').hidden = true;
+    if (open != null) showKeep(open);
+  }
+  function showKeep(i) {
+    const k = house.left().find(x => x.i === i); if (!k) return;
+    const rows = k.g ? k.g.split('|').map(r => r.split('').map(c => (c === 'x' ? 'x' : '·')).join(' ')).join('\n') : '';
+    $('#keepView').innerHTML = '<b>' + esc(k.name) + '</b><p>' + esc(k.x) + '</p>' + (rows ? '<pre>' + esc(rows) + '</pre>' : '');
+    $('#keepView').hidden = false;
+    $$('#keepList .keep').forEach(b => b.classList.toggle('cur', +b.dataset.k === i));
+  }
+  $('#roomList').addEventListener('click', e => { const b = e.target.closest('[data-room]'); if (!b || b.disabled) return; closeSheets(); if (M !== Room) { store.set('room', b.dataset.room); goScreen('room'); } else Room.load(b.dataset.room); });
+  $('#keepList').addEventListener('click', e => { const b = e.target.closest('.keep'); if (b) showKeep(+b.dataset.k); });
+  function openHouse() { renderHouse(); openSheet('#sHouse'); house.seen(); renderHomeTags(); }
+
+  /* ---------- the daily rite: one pattern a day, the same for everyone ---------- */
+  const Rite = {
+    id: 'rite', title: 'Daily rite', ctxLabel: 'Today', ticks: false, trust: false, cycles: 8,
+    get fixed() { return this.mode === 'rite'; },
+    enter() { this.mode = 'practice'; this.load(); },
+    load() {
+      halt(); const rt = HS.rite(); this.rt = rt; this.p = prep(rt.p); this.rows = []; this.spent = false;
+      ui.log('Rite No. ' + rt.no + ' · ' + rt.date, rt.name, rt.label + '. ' + rt.tier + ' today. ' + (rites[rt.key] ? 'You have played it. Practise as much as you like.' : 'Practise first, then play it once for real: eight cycles.'), rt.math, gridOf(this.p));
+      ui.centre(this.p.q, '', ''); ui.status(rites[rt.key] ? 'Today\'s rite is played. Press Today for your card.' : 'Press Begin to practise, or Today to play the rite.');
+      $('#padLs').textContent = Snd.names[rt.p.gv[0]] || ''; $('#padRs').textContent = Snd.names[rt.p.gv[1]] || '';
+      this.ui();
+    },
+    noPace() { return this.mode === 'rite' && E.on; },
+    preview() { return this.p; },
+    pattern(c) { return this.mode === 'rite' && c >= this.listen + this.cycles ? null : this.p; },
+    scoring(cy) { cy.tight = 0; cy.err = 0; return cy.c >= this.listen; },
+    // Guided for the first three scored cycles, faint for the next three, then on your own.
+    guide(cy) { if (cy.c < this.listen) return 1; const k = (cy.c - this.listen) % this.cycles; return k < 3 ? 1 : k < 6 ? 0.35 : 0; },
+    voice(l, t) { Snd.roomPad(this.rt.p.gv[l], t, 0.9); },
+    onStep(cy, i, t) { Snd.room(this.rt.p.amb, cy, i, t, E.bus); },
+    rightOff() { return !this.p.R.length; },
+    start(mode) {
+      halt(); if (this.rt.key !== HS.dayKey()) this.load();
+      if (mode === 'rite' && rites[this.rt.key]) mode = 'practice';
+      this.mode = mode; this.rows = []; this.spent = false;
+      this.listen = this.p.steps * this.p.sd * paceMul() < 2.5 ? 2 : 1;
+      if (run()) ui.status(mode === 'rite' ? 'The rite. Listen, then play. Eight cycles, one go.' : 'Practice. Listen, then join in.');
+      this.ui();
+    },
+    go() {
+      if (E.on) { halt(); ui.status(this.mode === 'rite' ? 'Stopped. The rest of the rite counts as missed.' : 'Stopped.'); this.ui(); return; }
+      this.start(this.mode === 'rite' && !rites[this.rt.key] ? 'rite' : 'practice');
+    },
+    onHit(cy, l, bd) { if (!cy.scoring) return; if (Math.abs(bd) < 0.04) cy.tight++; cy.err += Math.abs(bd); ui.centre(null, null, fbText(bd)); },
+    judge(cy) {
+      if (!cy.scoring) { if (cy.c === this.listen - 1) ui.status('Join in.'); return; }
+      const miss = cy.n - cy.hit, clean = !miss && !cy.stray;
+      if (this.mode === 'rite') {
+        if (!this.spent) { this.spent = true; rites[this.rt.key] = { rows: [], partial: true }; saveRites(); }
+        this.rows.push({ cells: 't'.repeat(cy.tight) + 'h'.repeat(Math.max(0, cy.hit - cy.tight)) + 'm'.repeat(miss), stray: cy.stray, err: cy.err, en: cy.hit });
+        rites[this.rt.key].rows = this.rows.map(r => Object.assign({}, r, { cells: r.cells.split('') })); saveRites();
+        ui.status((clean ? 'Clean.' : miss ? 'Missed ' + miss + '.' : cy.stray + ' stray.') + ' ' + this.rows.length + ' of ' + this.cycles + '.');
+      } else ui.status(clean ? 'Clean.' : (miss ? 'Missed ' + miss : 'Every beat caught') + (cy.stray ? ', ' + cy.stray + ' stray' : '') + '.');
+      this.ui();
+    },
+    onEnd() { this.finish(); },
+    finish() {
+      if (this.mode !== 'rite' || !this.spent) return;
+      const n = this.p.n;
+      while (this.rows.length < this.cycles) this.rows.push({ cells: 'm'.repeat(n), stray: 0, err: 0, en: 0 });
+      rites[this.rt.key] = { rows: this.rows.map(r => Object.assign({}, r, { cells: r.cells.split('') })), mic: !!micOn(), at: Date.now() }; saveRites();
+      this.mode = 'practice'; this.spent = false; earn('rite', 8); this.ui();
+      ui.status('Rite played. Here is your card.'); renderRite(); openSheet('#sRite');
+    },
+    ui() {
+      // Leaving the rite part-way (Stop, Tune or the phone locking) still spends today's go.
+      if (this.mode === 'rite' && this.spent && !E.on) { this.finish(); return; }
+      ui.go(E.on ? 'Stop' : this.mode === 'rite' ? 'Play the rite' : 'Practise', E.on);
+      const rr = rites[this.rt.key];
+      ui.centre(null, this.mode === 'rite' && E.on ? ui.pips(this.cycles, this.rows.length) : rr && rr.rows && !rr.partial ? HS.summary(rr.rows).acc + '%' : '');
+      ui.glow(rr && rr.rows && !rr.partial ? HS.summary(rr.rows).clean / this.cycles : 0); ui.noise(0); $('#padR').disabled = !this.p.R.length;
+    },
+    menu() { renderRite(); openSheet('#sRite'); },
+    leave() { if (this.mode === 'rite' && this.spent) { halt(); this.finish(); closeSheets(); } }
+  };
+  const riteUrl = () => (/^https?:/.test(location.protocol) ? location.origin + location.pathname : 'https://woeman.github.io/murmur/') + '#rite';
+  let card = null;
+  function renderRite() {
+    const rt = HS.rite(), rr = rites[rt.key], played = rr && rr.rows && !rr.partial;
+    $('#rtDate').textContent = 'Rite No. ' + rt.no + ' · ' + rt.date;
+    $('#rtName').textContent = rt.name; $('#rtLabel').textContent = rt.label + ' · ' + rt.tier;
+    $('#rtMath').textContent = rt.math;
+    const st = HS.streak(rites, rt.key);
+    $('#rtStreak').textContent = st > 1 ? st + ' days in a row.' : '';
+    $('#rtPlay').hidden = !!played; $('#rtPractise').hidden = false; $('#rtDone').hidden = !played;
+    if (played) {
+      const s = HS.summary(rr.rows);
+      $('#rtStats').innerHTML = [[s.acc + '%', 'accuracy'], [s.clean + ' / ' + s.cycles, 'clean cycles'], ['±' + s.ms + ' ms', 'average timing']].map(x => '<div class="stat"><b>' + esc(x[0]) + '</b><span>' + esc(x[1]) + '</span></div>').join('');
+      $('#rtTiles').textContent = rr.rows.map(HS.tile).join('');
+      card = riteCard(rt, rr); const img = $('#rtCard'); img.src = card.toDataURL('image/png'); img.hidden = false;
+      $('#rtMsg').textContent = '';
+    }
+  }
+  // The share card: 1080 by 1350, the dial drawn the same way as in the game, with today's result under it.
+  function riteCard(rt, rr) {
+    const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d'), s = HS.summary(rr.rows), mono = '"IBM Plex Mono", ui-monospace, monospace', serif = 'Georgia, "Times New Roman", serif';
+    const bg = x.createRadialGradient(W / 2, 520, 60, W / 2, 600, 900); bg.addColorStop(0, '#2a1d12'); bg.addColorStop(1, '#0d0a07');
+    x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    x.strokeStyle = 'rgba(233,223,199,.14)'; x.lineWidth = 2; x.strokeRect(36, 36, W - 72, H - 72);
+    x.textAlign = 'center'; x.fillStyle = '#e8a33d'; x.font = '600 34px ' + mono; x.fillText('MURMUR · DAILY RITE No. ' + rt.no, W / 2, 112);
+    x.fillStyle = '#91866f'; x.font = '28px ' + mono; x.fillText(rt.date, W / 2, 156);
+    const dc = document.createElement('canvas'); dc.width = dc.height = 640;
+    drawDial(dc.getContext('2d'), 640, 640, 1, rt.p, -1, 1, {}); x.drawImage(dc, (W - 640) / 2, 180);
+    x.fillStyle = '#e9dfc7'; x.font = 'italic 64px ' + serif; x.fillText(rt.name, W / 2, 900);
+    x.fillStyle = '#e8a33d'; x.font = '34px ' + mono; x.fillText(rt.label, W / 2, 952);
+    const n = rr.rows.length, sz = 74, gap = 14, x0 = (W - (n * sz + (n - 1) * gap)) / 2;
+    rr.rows.forEach((r, k) => {
+      const t = HS.tile(r); x.fillStyle = t === '🟧' ? '#e8a33d' : t === '🟨' ? '#b8995a' : '#2b221a';
+      x.beginPath(); x.roundRect ? x.roundRect(x0 + k * (sz + gap), 1000, sz, sz, 10) : x.rect(x0 + k * (sz + gap), 1000, sz, sz); x.fill();
+      x.strokeStyle = 'rgba(233,223,199,.18)'; x.stroke();
+    });
+    x.fillStyle = '#e9dfc7'; x.font = '600 40px ' + mono; x.fillText(s.acc + '%  ·  ' + s.clean + ' of ' + s.cycles + ' clean  ·  ±' + s.ms + ' ms', W / 2, 1144);
+    x.fillStyle = '#91866f'; x.font = '28px ' + mono;
+    x.fillText(rr.mic ? 'Played on a real table.' : 'Played with two thumbs.', W / 2, 1196);
+    x.fillText(riteUrl().replace(/^https?:\/\//, ''), W / 2, 1262);
+    return c;
+  }
+  const riteText = () => { const rt = HS.rite(), rr = rites[rt.key]; return HS.shareText(rt, rr, riteUrl()); };
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); return ok;
+  }
+  $('#rtPlay').onclick = () => { closeSheets(); if (M !== Rite) goScreen('rite'); Rite.start('rite'); };
+  $('#rtPractise').onclick = () => { closeSheets(); if (M !== Rite) goScreen('rite'); Rite.start('practice'); };
+  $('#rtShare').onclick = async () => {
+    const t = riteText(), msg = $('#rtMsg');
+    const blob = card && await new Promise(r => card.toBlob(r, 'image/png'));
+    const file = blob && window.File ? new File([blob], 'murmur-rite-' + HS.rite().no + '.png', { type: 'image/png' }) : null;
+    try {
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text: t }); msg.textContent = ''; return; }
+      if (navigator.share) { await navigator.share({ text: t }); msg.textContent = ''; return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    msg.textContent = (await copyText(t)) ? 'Copied. Paste it anywhere.' : 'Sharing is not available here. Use Save picture.';
+  };
+  $('#rtCopy').onclick = async () => { $('#rtMsg').textContent = (await copyText(riteText())) ? 'Copied. Paste it anywhere.' : 'Copying is blocked here.'; };
+  $('#rtSave').onclick = () => {
+    if (!card) return;
+    card.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'murmur-rite-' + HS.rite().no + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/png');
+  };
+
   /* ---------- screens and sheets ---------- */
-  const MODES = { logs: Logs, leak: Leak, loops: Loops, eaves: Eaves, quiet: Quiet, bench: Bench };
-  const HASH = { logs: 'logs', leak: 'leak', loops: 'loops', eaves: 'eavesdrop', quiet: 'quiet', bench: 'workbench', info: 'how-to-play' };
+  const MODES = { logs: Logs, leak: Leak, loops: Loops, eaves: Eaves, quiet: Quiet, bench: Bench, room: Room, rite: Rite };
+  const HASH = { logs: 'logs', leak: 'leak', loops: 'loops', eaves: 'eavesdrop', quiet: 'quiet', bench: 'workbench', room: 'house', rite: 'rite', info: 'how-to-play' };
   let screenName = 'home';
   function goScreen(name, fromHash) {
     halt(); closeSheets(); if (M && M.leave) M.leave();
@@ -764,6 +1034,7 @@
     }
     const shown = $$('.screen').find(sc => !sc.hidden);
     if (shown && set.fx && !(FXL && FXL.calm.matches)) { shown.classList.toggle('crt-in', false); void shown.offsetWidth; shown.classList.add('crt-in'); }
+    syncMic();
     if (!fromHash) { const h = HASH[name] || ''; if (location.hash.slice(1) !== h) { skipHash = true; location.hash = h; } }
   }
   let skipHash = false;
@@ -771,7 +1042,7 @@
   addEventListener('hashchange', () => { if (skipHash) { skipHash = false; return; } const k = fromHashName(); if (k !== screenName) goScreen(k, true); });
 
   function openSheet(id) { $$('.sheet').forEach(s => (s.hidden = true)); $(id).hidden = false; }
-  function closeSheets() { $$('.sheet').forEach(s => (s.hidden = true)); }
+  function closeSheets() { $$('.sheet').forEach(s => (s.hidden = true)); if (micTune) { micTune = false; micCal = micTeach = null; syncMic(); } }
   $$('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s || e.target.closest('[data-close]')) closeSheets(); }));
 
   function results(o) {
@@ -791,7 +1062,15 @@
     const top = order.find(g => grades.includes(g)); $('#hLeak').textContent = top || '';
     $('#hLoops').textContent = $('#hLoops2').textContent = store.get('loops', 0) ? 'all locked' : '';
     const eb = store.get('eaves', 0); $('#hEaves').textContent = eb ? eb + ' / 8' : '';
-    renderShelf(); renderMoon();
+    renderShelf(); renderMoon(); renderHomeTags();
+  }
+  function renderHomeTags() {
+    const s = house.s, unseen = s.unseen.length;
+    $('#hHouse').textContent = unseen ? unseen + ' new' : 'trust ' + s.trust;
+    $('#hHouseD').textContent = mood(s.trust) + '. ' + s.opened.length + ' of ' + D.ROOMS.length + ' rooms open' + (s.left ? ', ' + s.left + ' thing' + (s.left > 1 ? 's' : '') + ' found.' : '.');
+    const rt = HS.rite(), rr = rites[rt.key];
+    $('#hRite').textContent = rr && rr.rows && !rr.partial ? HS.summary(rr.rows).acc + '%' : 'new';
+    $('#hRiteD').textContent = 'No. ' + rt.no + ': ' + rt.name + ', ' + rt.label + '.';
   }
   const AWARDS = [
     ['first-night', 'First night', 'Transcribe your first log', () => done.size > 0],
@@ -873,6 +1152,7 @@
     $('#oBass').innerHTML = Object.keys(Snd.bassNames).map(k => '<button data-b="' + k + '" aria-pressed="' + (set.bass === k) + '">' + esc(Snd.bassNames[k]) + '</button>').join('');
     $('#oKeys').innerHTML = Object.keys(Snd.keyNames).map(k => '<button data-k="' + k + '" aria-pressed="' + (set.keys === k) + '">' + esc(Snd.keyNames[k]) + '</button>').join('');
     $('#oFx').checked = set.fx; $('#oTick').checked = set.ticks; $('#oBuzz').checked = set.buzz; $('#oDelay').value = set.delay; $('#oDv').textContent = set.delay + ' ms';
+    renderMic(); $('#oMicDelay').value = set.micDelay;
   }
   function pickVoice(side, e) {
     const b = e.target.closest('button'); if (!b) return;
@@ -896,7 +1176,7 @@
   let armed = false;
   $('#oReset').onclick = e => {
     if (!armed) { armed = true; e.target.textContent = 'Tap again to clear'; setTimeout(() => { armed = false; e.target.textContent = 'Reset'; }, 3000); return; }
-    done.clear(); store.set('done', []); Object.keys(best).forEach(k => delete best[k]); store.set('best', {}); store.set('eaves', 0);
+    done.clear(); store.set('done', []); Object.keys(best).forEach(k => delete best[k]); store.set('best', {}); store.set('eaves', 0); house.reset();
     armed = false; e.target.textContent = 'Cleared';
   };
   // Calibration: twelve woodblock clicks; the median gap between click and tap becomes the ear delay.
@@ -916,6 +1196,97 @@
     }, (t0 - ac.currentTime + n * iv + 0.4) * 1000);
   };
   $('#calPad').addEventListener('pointerdown', e => { e.preventDefault(); const ac = Snd.ctx(); if (cal && ac) { cal.taps.push(ac.currentTime); e.currentTarget.classList.add('hit'); const el = e.currentTarget; setTimeout(() => el.classList.remove('hit'), 90); } });
+
+
+  /* ---------- mic play: knock on a table and the knock is the tap ---------- */
+  let micBusy = false, micTune = false, micCal = null, micTeach = null, lvlNow = 0;
+  const micWanted = () => set.mic && !document.hidden && (micTune || (!!M && M !== Eaves));
+  async function syncMic() {
+    if (!MIC || micBusy) return;
+    if (micWanted() && !MIC.on) {
+      const ac = Snd.init(); if (!ac) return;
+      micBusy = true;
+      const ok = await MIC.start(ac, { speaker: set.micOut === 'speaker', thr: MIC.thrOf(set.micS), onKnock, onLevel: v => { lvlNow = v; drawMicLevel(); } });
+      micBusy = false;
+      if (!ok) { set.mic = false; saveSet(); $('#micMsg').textContent = MIC.err; if (M) ui.status(MIC.err); }
+      if (MIC.on && !micWanted()) MIC.stop();
+    } else if (!micWanted() && MIC.on) MIC.stop();
+    micUi();
+  }
+  function micUi() {
+    const live = !!(MIC && MIC.on);
+    $('#mMic').hidden = !set.mic; $('#mMic').classList.toggle('live', live);
+    if (!$('#sTune').hidden) { $('#oMic').checked = set.mic; $('#micBox').hidden = !set.mic; }
+  }
+  function onKnock(m) {
+    const tag = $('#mMic'); tag.classList.remove('knock'); void tag.offsetWidth; tag.classList.add('knock');
+    $('#micLvl').classList.add('knock'); setTimeout(() => $('#micLvl').classList.remove('knock'), 120);
+    if (micCal) { micCal.knocks.push(m); return; }
+    if (micTeach) { micTeach.r.push(m.ratio); teachStep(); return; }
+    if (!M || M === Eaves || !$('#sTune').hidden) return;
+    const at = m.t - set.micDelay / 1000;
+    let l = null;
+    // High and low: a knuckle (bright) plays the left layer, a palm or fist (dull) plays the right.
+    if (set.micSplit === 'split' && !(M.rightOff && M.rightOff())) l = m.ratio >= set.micRatio ? 0 : 1;
+    tap(l, { at, silent: true });
+  }
+  // The meter runs on the same scale as the sensitivity slider, so the marker shows where a knock has to reach.
+  const meterPos = v => Math.max(0, Math.min(1, 1 + (66 * Math.log10(Math.max(v, 1e-6) / 0.3)) / 100));
+  function drawMicLevel() { if ($('#sTune').hidden) return; $('#micLvl').style.width = meterPos(lvlNow) * 100 + '%'; }
+  function renderMic() {
+    $('#oMic').checked = set.mic; $('#micBox').hidden = !set.mic; $('#oMicS').value = set.micS;
+    $('#micThr').style.left = (1 - set.micS / 100) * 100 + '%';
+    $$('#oMicOut button').forEach(b => b.setAttribute('aria-pressed', b.dataset.o === set.micOut));
+    $$('#oMicSplit button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === set.micSplit));
+    $('#oMicTeach').hidden = set.micSplit !== 'split';
+    $('#oMicDv').textContent = set.micDelay + ' ms';
+    if (MIC && !MIC.supported()) { $('#oMic').disabled = true; $('#micMsg').textContent = 'This browser cannot use the microphone.'; }
+  }
+  $('#oMic').onchange = e => { set.mic = e.target.checked; saveSet(); if (set.mic) $('#micMsg').textContent = 'Allow the microphone when your browser asks. Then knock on the table and watch the meter.'; renderMic(); syncMic(); };
+  $('#oMicS').oninput = e => { set.micS = +e.target.value; saveSet(); $('#micThr').style.left = (1 - set.micS / 100) * 100 + '%'; MIC.setThr(MIC.thrOf(set.micS)); };
+  $('#oMicOut').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.micOut = b.dataset.o; saveSet(); renderMic(); if (MIC.on) { MIC.stop(); syncMic(); } };
+  $('#oMicSplit').onclick = e => { const b = e.target.closest('button'); if (!b) return; set.micSplit = b.dataset.s; saveSet(); renderMic(); };
+  // Calibrate: knock along with twelve clicks. The typical gap between click and knock becomes the mic delay,
+  // and the knocks and the quiet before them set the sensitivity.
+  $('#oMicCal').onclick = async () => {
+    const msg = $('#micMsg');
+    if (!MIC.on) { await syncMic(); if (!MIC.on) return; }
+    const ac = Snd.ctx(), n = 12, iv = 0.6, t0 = ac.currentTime + 1.2, clicks = range(n).map(k => t0 + k * iv);
+    MIC.setThr(MIC.thrOf(88));
+    micCal = { knocks: [], clicks, floor: 0 };
+    const floorT = setInterval(() => { if (micCal && ac.currentTime < t0 - 0.1) micCal.floor = Math.max(micCal.floor, lvlNow); }, 50);
+    clicks.forEach((t, k) => Snd.play('block', t, k % 4 === 0 ? 1 : 0.7));
+    msg.textContent = 'Stay quiet for a second, then knock on the table with every click.';
+    setTimeout(() => { if (micCal) msg.textContent = 'Knock with every click.'; }, (t0 - ac.currentTime) * 1000);
+    setTimeout(() => {
+      clearInterval(floorT); const c = micCal; micCal = null; if (!c) return;
+      const offs = c.knocks.map(m => { let b = 9; for (const ck of c.clicks.slice(2)) { const d = m.t - ck; if (Math.abs(d) < Math.abs(b)) b = d; } return { d: b, pk: m.peak }; })
+        .filter(o => o.d > -0.1 && o.d < 0.45);
+      if (offs.length < 5) { MIC.setThr(MIC.thrOf(set.micS)); msg.textContent = 'Only ' + offs.length + ' knocks were heard. Knock harder or closer to the phone, then try again.'; return; }
+      const ds = offs.map(o => o.d).sort((a, b) => a - b), pk = offs.map(o => o.pk).sort((a, b) => a - b);
+      set.micDelay = Math.max(0, Math.min(400, Math.round((ds[ds.length >> 1] * 1000) / 5) * 5));
+      const thr = Math.max(c.floor * 2.5, pk[pk.length >> 1] * 0.3, 0.004);
+      set.micS = Math.max(0, Math.min(100, Math.round(-66 * Math.log10(thr / 0.3))));
+      saveSet(); MIC.setThr(MIC.thrOf(set.micS)); renderMic();
+      msg.textContent = 'Done. Heard ' + offs.length + ' knocks. Mic delay ' + set.micDelay + ' ms, sensitivity ' + set.micS + '.';
+    }, (t0 - ac.currentTime + n * iv + 0.6) * 1000);
+  };
+  $('#oMicDelay').oninput = e => { set.micDelay = +e.target.value; saveSet(); $('#oMicDv').textContent = set.micDelay + ' ms'; };
+  // Teach high and low: four knuckle knocks, then four palm thumps. The split sits between the two sounds.
+  function teachStep() {
+    const t = micTeach, msg = $('#micMsg');
+    if (t.stage === 0 && t.r.length >= 4) { t.hi = t.r.slice(); t.r = []; t.stage = 1; msg.textContent = 'Now four low thumps: a palm or fist on the table, or a low drum.'; return; }
+    if (t.stage === 1 && t.r.length >= 4) {
+      const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1], h = med(t.hi), l = med(t.r);
+      micTeach = null;
+      if (h < l * 1.6) { msg.textContent = 'Those two sounded too alike. Try a knuckle on wood, then a palm on something softer.'; return; }
+      set.micRatio = Math.sqrt(h * l); saveSet(); msg.textContent = 'Learned. High knocks play the left layer and low thumps play the right.';
+    }
+  }
+  $('#oMicTeach').onclick = async () => {
+    if (!MIC.on) { await syncMic(); if (!MIC.on) return; }
+    micTeach = { stage: 0, r: [] }; $('#micMsg').textContent = 'Four high knocks, with a knuckle or a fingernail.';
+  };
 
   /* Each mode gets its own room behind the dial, and its card beside the game on wide screens. */
   const SCENE = { loops: 'rooms/leaking-hallway', eaves: 'rooms/listening-wall', quiet: 'rooms/kitchen-3am' };
@@ -1014,10 +1385,13 @@
   /* ---------- wiring ---------- */
   $$('[data-go]').forEach(b => b.addEventListener('click', () => (b.closest('#home') && INTRO[b.dataset.go]) ? intro(b.dataset.go) : goScreen(b.dataset.go)));
   $$('[data-home]').forEach(b => b.addEventListener('click', () => goScreen('home')));
-  $$('[data-tune]').forEach(b => b.addEventListener('click', () => { halt(); if (M) M.ui(); renderTune(); $('#calBox').hidden = true; openSheet('#sTune'); }));
+  $$('[data-tune]').forEach(b => b.addEventListener('click', () => { halt(); if (M) M.ui(); renderTune(); $('#calBox').hidden = true; openSheet('#sTune'); micTune = true; $('#micMsg').textContent = ''; syncMic(); }));
+  $('#houseTag').onclick = openHouse;
+  $('#riteTag').onclick = () => { goScreen('rite'); renderRite(); openSheet('#sRite'); };
   $('#mMenu').onclick = () => { if (M) { if (M !== Quiet) halt(); M.menu(); if (M.ui) M.ui(); } };
   $('#go').onclick = () => { if (M) M.go(); const n = store.get('nights', []), d = new Date().toDateString(); if (!n.includes(d)) { n.push(d); store.set('nights', n.slice(-30)); } };
   const pace = d => {
+    if (M && M.noPace && M.noPace()) { ui.status('The rite plays at 100% pace. Practise at any pace.'); return; }
     set.pace = Math.max(50, Math.min(150, set.pace + d)); saveSet(); ui.pace();
     if (!M) return;
     if (M === Logs) Logs.need = Logs.needFor();
@@ -1040,7 +1414,7 @@
     else if (k === ' ') { e.preventDefault(); M.go(); }
     else if (k === 'escape') goScreen('home');
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && E.on && M) { halt(); M.ui(); ui.status('Paused while you were away.'); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && E.on && M) { halt(); M.ui(); ui.status('Paused while you were away.'); } syncMic(); });
 
   /* ---------- living effects: glass over the dial, dust, a tilting matchbox ---------- */
   function effects() {
@@ -1052,6 +1426,9 @@
   }
   if (FXL) { FXL.tilt.init($('#matchbox')); effects(); }
 
+  // Every clean scored cycle, in any mode but Eavesdrop and the daily rite, earns a little trust.
+  function trustFor(cy) { if (M.trust === false || !cy.scoring || !cy.n || cy.hit < cy.n || cy.stray) return; earn('cycle'); }
+
   /* ---------- frame loop ---------- */
   let last = performance.now();
   const hero = $('#heroDial'), hctx = hero.getContext('2d'), cv = $('#dial'), g = cv.getContext('2d');
@@ -1060,17 +1437,17 @@
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const ac = Snd.ctx();
     if (M && E.on && ac) {
-      const tt = ac.currentTime - lat();
+      const tt = ac.currentTime - lat(), gr = grace();
       for (const l of [0, 1]) {
         for (const x of E.tg[l]) {
           if (x.hit || x.miss) continue;
           const cy = E.cycles.get(x.c);
-          if (cy && tt > x.t + cy.win[l]) { x.miss = true; if (cy.scoring) { E.fx.push({ k: 'miss', l, i: x.i, t0: now }); if (M !== Quiet) FX.shake = 1; if (M.onMiss) M.onMiss(cy, l, x); } }
+          if (cy && tt > x.t + cy.win[l] + gr) { x.miss = true; if (cy.scoring) { E.fx.push({ k: 'miss', l, i: x.i, t0: now }); if (M !== Quiet) FX.shake = 1; if (M.onMiss) M.onMiss(cy, l, x); } }
         }
         E.tg[l] = E.tg[l].filter(x => tt - x.t < 3);
       }
-      for (const [k, cy] of E.cycles) { if (tt > cy.end + 0.2) { E.cycles.delete(k); if (M.judge) M.judge(cy); if (!E.on) break; } }
-      if (E.on && E.ending && tt > E.endT + 0.3) { halt(); if (M.onEnd) M.onEnd(); }
+      for (const [k, cy] of E.cycles) { if (tt > cy.end + 0.2 + gr) { E.cycles.delete(k); trustFor(cy); if (M.judge) M.judge(cy); if (!E.on) break; } }
+      if (E.on && E.ending && tt > E.endT + 0.3 + gr) { halt(); if (M.onEnd) M.onEnd(); }
     }
     E.fx = E.fx.filter(f => now - f.t0 < 650);
     FX.shake = Math.max(0, FX.shake - dt * 7);
@@ -1094,8 +1471,9 @@
     requestAnimationFrame(frame);
   }
 
-  if (/[?&]debug/.test(location.search)) window.__murmur = { E, tap, Snd, lat, Loops };
+  if (/[?&]debug/.test(location.search)) window.__murmur = { E, tap, Snd, lat, Loops, house, Rite, Room, rites, set, onKnock, MIC };
   window.claude && window.claude.hot && window.claude.hot.snapshot && window.claude.hot.snapshot(() => ({ screen: screenName }));
+  setTimeout(news, 900);
   const start = d => { const s = (d && d.screen) || fromHashName(); goScreen(MODES[s] || s === 'info' ? s : 'home', true); requestAnimationFrame(frame); };
   if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start((window.claude && window.claude.hot && window.claude.hot.data) || {});
 })();

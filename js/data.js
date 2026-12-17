@@ -294,5 +294,76 @@ window.DT = window.DT || {};
     "The kitchen light does not buzz again. Dawn is in the window."
   ];
 
-  DT.data = { LOGS, TRACKS, DRIFT, LOOPS, quiz, NOTES, INTROS, ENDS };
+  // The house that remembers you. Clean playing earns the Quen's trust; as it grows, new rooms open, each with its
+  // own household noises (gv: the house's left and right voices, also what your thumbs play there; amb: the room's
+  // background) and its own meter or polyrhythm. `at` is the trust a room needs.
+  const ROOMS = [
+    { id: 'kitchen', name: 'The kitchen', at: 0, gv: ['drip', 'fridge'], amb: 'fridge', p: Object.assign(against(4, 3, 2.4), { q: '4 : 3' }),
+      lines: 'Where it started. The tap drips four while the fridge hums three.',
+      math: 'LCM(4, 3) = 12. A square around a triangle.',
+      settled: 'The kitchen is quiet in the friendly way now.' },
+    { id: 'hallway', name: 'The hallway', at: 30, gv: ['block', 'drum'], amb: 'clock', p: Object.assign(meter([3, 2], 0.3, 1), { q: '5/4' }),
+      lines: 'A floorboard by the door and the hall clock. The board creaks every pulse; the clock leans on each group.',
+      math: '5 = 3 + 2. The long group first.',
+      settled: 'The floorboard has stopped flinching when you walk past.' },
+    { id: 'laundry', name: 'The laundry', at: 80, gv: ['chop', 'kick'], amb: 'machine', p: Object.assign(meter([2, 2, 3], 0.2, 0), { L: [0, 2, 4, 5], q: '7/8' }),
+      lines: 'The machine thumps through its spin. A peg snaps in time, 2+2+3, with an extra snap in the long group.',
+      math: '7 = 2 + 2 + 3. The thump marks beat one.',
+      settled: 'Something has left the lint trap very neatly folded.' },
+    { id: 'bathroom', name: 'The bathroom', at: 150, gv: ['glass', 'pipe'], amb: 'drip', p: Object.assign(against(5, 3, 2.6), { q: '5 : 3' }),
+      lines: 'The pipes knock three times behind the tiles while a glass on the sill rings five.',
+      math: 'LCM(5, 3) = 15. They agree once a cycle.',
+      settled: 'The pipes answer you now, not the other way round.' },
+    { id: 'study', name: 'The study', at: 240, gv: ['block', 'fridge'], amb: 'clock', p: Object.assign(meter([3, 3, 3, 2], 0.17, 0), { q: '11/8' }),
+      lines: 'A desk clock and a cooling radiator. Eleven, cut 3+3+3+2.',
+      math: '11 = 3 + 3 + 3 + 2. One of ' + ways(11) + ' ways to cut eleven.',
+      settled: 'The pencils on the desk have been lined up by height.' },
+    { id: 'backstep', name: 'The back step', at: 350, gv: ['kalimba', 'drum'], amb: 'rain', p: eu(5, 12, [0, 3, 6, 9], 0.16, 'E(5,12)'),
+      lines: 'Rain on the back step. Five drops spread over twelve, with the downpipe keeping four.',
+      math: "Euclid gives 3+2+3+2+2. Some West African bell patterns sit close to it.",
+      settled: 'The rain has started to wait for you.' },
+    { id: 'attic', name: 'The attic', at: 480, gv: ['glass', 'guitar'], amb: 'wind', p: Object.assign(against(7, 4, 3.2), { q: '7 : 4' }),
+      lines: 'Wind in the eaves. A loose slate ticks seven against the rafters creaking four.',
+      math: 'LCM(7, 4) = 28. Seven against four only meets once a cycle.',
+      settled: 'A row of tiny lights runs along the rafters, then goes out politely.' },
+    { id: 'underfloor', name: 'Under the floor', at: 620, gv: ['drip', 'kick'], amb: 'wind', p: Object.assign(meter([3, 3, 2, 3, 2], 0.15, 0), { q: '13/8' }),
+      lines: 'Below the boards, where they keep their own time. Thirteen, cut 3+3+2+3+2.',
+      math: '13 = 3 + 3 + 2 + 3 + 2. One of ' + ways(13) + ' ways to cut thirteen.',
+      settled: 'You are not sure, but you think you were let in.' }
+  ];
+
+  // Keepsakes the Quen leave behind the skirting board, one at a time as trust grows (at most one a day).
+  // kind: seed, scrap (a scrap of their notation, drawn from `g`: x is a mark, . a gap) or lore (a short line).
+  // More lore can be added without touching code: see text/keepsakes.json and the README.
+  const KEEPSAKES = [
+    { kind: 'seed', name: 'A pressed seed', x: 'Flat, papery, the size of a full stop. Pressed between two crumbs as if for safekeeping.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x..x..x.', x: 'Three marks over eight, scratched into a flake of paint. It looks like the gutter after rain.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'Tiny marks in the dust, in a careful row. You read it as: the large one listens now.' },
+    { kind: 'seed', name: 'A grass seed', x: 'One grass seed with its husk peeled back, laid on the ledge with the point facing you.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x..x..x..x..|x...x...x...', x: 'Two rows on a sliver of receipt. The top keeps four, the bottom keeps three. Your kitchen, written down.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'Written small along the board: the house keeps every sound it has heard. Some of them are ours.' },
+    { kind: 'seed', name: 'A poppy seed', x: 'A single poppy seed, polished until it shines. You did not know a seed could be polished.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x..x.', x: 'Five marks, the first group long. The floorboard by the door, in their hand.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'Nobody among them hums alone. Even the smallest keeps time with someone.' },
+    { kind: 'seed', name: 'A sesame seed', x: 'A sesame seed, tied with a thread finer than hair. It is light enough to blow away. You do not breathe near it.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x.x.x..', x: 'Seven, cut two, two, three. Underlined twice. They like the long group last.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'They count in groups of two and three, and nothing else. Every longer thing is built from those.' },
+    { kind: 'seed', name: 'A lentil', x: 'A red lentil, split clean in half. Only one half was left. Perhaps the other half is a promise.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x..x..x..x..x..|x....x....x....', x: 'A long row scratched into a matchstick. Five against three, they hum when the pipes are cold.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'Big footsteps are thunder to them. Your careful ones, lately, are more like weather.' },
+    { kind: 'seed', name: 'An apple pip', x: 'An apple pip, warm, as if someone had been holding it a long time before they set it down.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x..x..x..x.', x: 'Eleven marks in threes, with a short two at the end. Folded very small, like a note passed in class.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'When the house goes quiet at night, they say it is listening back.' },
+    { kind: 'seed', name: 'A cardamom pod', x: 'A green cardamom pod, opened, every seed still inside. The kitchen smells faintly of it for an hour.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x..x.x..x.x.', x: 'Rain over twelve, three and two and three and two and two. The ink is still wet.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'Their oldest song has thirty-one beats. They say nobody has ever played it twice the same.' },
+    { kind: 'seed', name: 'A mustard seed', x: 'A mustard seed set in a ring of dust, like something on display.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x...x...x...x...x...x...x...|x......x......x......x......', x: 'Seven against four on a curl of wood shaving. The rafters, from the attic.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'They do not have a word for you yet. They have stopped using the word for danger.' },
+    { kind: 'seed', name: 'A sunflower seed', x: 'A sunflower seed, still in its striped shell. To them it must be the size of a boat.' },
+    { kind: 'scrap', name: 'A scrap of notation', g: 'x..x..x.x..x.', x: 'Thirteen, cut 3+3+2+3+2, signed at the end with a small glowing smudge.' },
+    { kind: 'lore', name: 'A line on the skirting', x: 'Somewhere under the floor, a light has been left on for you.' }
+  ];
+
+  DT.data = { LOGS, TRACKS, DRIFT, LOOPS, quiz, NOTES, INTROS, ENDS, ROOMS, KEEPSAKES };
 })(window.DT);

@@ -14,9 +14,13 @@ Built for phones first, and it also works on a laptop (F and J for the two thumb
 - **Eavesdrop**: ear training. A pattern plays muffled through the wall; name the cut, the ratio or the length. Eight questions a round.
 - **Quiet hours**: the low-key mode. No score, no fail, slower. The house drifts through patterns and the band joins you as you play along. Tune switches the band between Jungle (breakbeats cut to the meter, minor extended chords, salsa percussion, 808s, a cool-jazz vamp in fives), Techno (dark, driving, rolling hats) and Kitchen (wind chimes, pipe bass, kettle drone).
 - **Workbench**: build any polyrhythm (a against b) or meter (groups of 2, 3 and 4), see the maths, and jam with the house band.
+- **Today's rite**: one pattern a day, the same for everyone, picked from the date in Sydney time (easy early in the week, harder towards the weekend, a long odd meter on Sundays). Practise freely, then play it once: eight cycles at 100% pace. You get a share card (a picture and a short text with one square per cycle).
+- **The house**: the house remembers you. Clean cycles in any mode earn trust (up to 60 a day), and finishing things earns more. Trust opens new rooms, each with its own household sounds and meter (5/4, 7/8, 5 : 3, 11/8, E(5,12), 7 : 4, 13/8), and now and then the Quen leave a keepsake behind the skirting board: a seed, a scrap of notation or a line of lore, at most one a day. Away a week or more and they go a little shy: some trust fades, never a room or a keepsake, and it comes back twice as fast.
 - **How to play**: the full guide, inside the app.
 
 **Tune** has the instrument choices for each thumb (drip, kalimba, glass, woodblock; fridge hum, pipe bass, frame drum, floor thump), the timing window, the ticks, the buzz and an ear-delay calibration.
+
+**Play with the mic** (in Tune) lets you knock on a table, a book or a real drum instead of tapping the screen. It listens for sharp knocks on the device only; nothing is recorded or sent. Calibrate by knocking along with twelve clicks to set the mic delay and sensitivity. Knocks go to the nearest beat, or, with *High and low*, a knuckle plays the left layer and a palm the right. Headphones work best.
 
 ## Run it
 
@@ -46,9 +50,12 @@ The app runs without any pictures. To add ChatGPT artwork, follow `ART_BRIEF.md`
 index.html          screens and sheets
 css/style.css       all styling
 js/sound.js         Web Audio synth: pad voices, the house, the band
-js/data.js          patterns, logs, Leak tracks, Quiet hours playlist, Eavesdrop questions
+js/data.js          patterns, logs, Leak tracks, Quiet hours playlist, Eavesdrop questions, rooms, keepsakes
+js/house.js         trust, rooms, keepsakes and the fade after an absence; the daily rite and its share text
+js/mic.js           mic play: the knock detector (an audio worklet) and mic start and stop
 js/fx.js            optional life: WebGL glass over the dial, dust, matchbox tilt
-js/app.js           the engine, the five modes, drawing and settings
+js/app.js           the engine, the modes, drawing and settings
+text/keepsakes.json extra keepsake lines, added to the end of the list (see below)
 art/                optional pictures (see ART_BRIEF.md)
 icons/              app icons
 PROJECT_PROMPT.md   instructions for a Claude project that works on Murmur
@@ -61,5 +68,23 @@ A **pattern** is one cycle: `{ steps, L, R, sd, q }`. `steps` is the number of p
 The **engine** in `app.js` schedules audio a little ahead with the Web Audio clock, keeps a list of targets for each thumb, judges taps against the nearest target, and calls hooks on the current **mode**: `pattern(c)` for each cycle, `guide()` for how loud the house plays, `onStep()` for the band, and `onHit`, `onMiss`, `onStray` and `judge(cycle)` for scoring. Each mode is one object with those hooks, so adding a new one means writing one object and adding it to `MODES`.
 
 To add a log, track, drift pattern or question type, edit `js/data.js`.
+
+### Keepsakes and rooms
+
+Rooms are `ROOMS` in `js/data.js`: each has a pattern, the trust it opens at (`at`), the two sounds the house plays (`gv`, any pad voice), a background noise (`amb`: fridge, clock, machine, drip, rain or wind) and its lines.
+
+Keepsakes are `KEEPSAKES` in `js/data.js`, delivered in order. To add more lines without touching the code, put them in `text/keepsakes.json` (it starts as an empty list). They are added after the built-in ones:
+
+```json
+[
+  { "kind": "lore", "name": "A line on the skirting", "x": "One or two short sentences, under 280 characters." },
+  { "kind": "scrap", "name": "A scrap of notation", "g": "x..x..x.|x...x...", "x": "What the scrap looks like." },
+  { "kind": "seed", "name": "A poppy seed", "x": "Where it was left." }
+]
+```
+
+`g` is optional: `x` is a hit, `.` a rest, `|` starts a second row. Keep the Quen as they are elsewhere: tiny, glowing, scared of people, never seen directly, never explained.
+
+The daily rite is built from the date alone (seeded random), so every phone gets the same one. Rite No. 1 was 17 Dec 2026.
 
 Progress and settings are saved in the browser's local storage on that device only.

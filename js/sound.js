@@ -865,7 +865,7 @@ window.DT = window.DT || {};
 
   // Rooms in the house: fixed pitches for the room voices, and a quiet background per room.
   const ROOMF = { kalimba: 659.25, glass: 1318.5, pipe: 110, guitar: 110 };
-  function drone(t, d, f, v, out, type, cut) {
+  function roomDrone(t, d, f, v, out, type, cut) {
     const s = osc(type || 'sawtooth', f), fl = ac.createBiquadFilter(), g = ac.createGain();
     fl.type = 'lowpass'; fl.frequency.value = cut || 240;
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + Math.min(0.4, d * 0.3));
@@ -880,9 +880,9 @@ window.DT = window.DT || {};
     s.connect(fl); fl.connect(g); g.connect(out); s.start(t, Math.random() * 0.3); s.stop(t + d + 0.02);
   }
   const AMB = {
-    fridge(cy, i, t, out) { if (i === 0) drone(t, cy.end - cy.start, 50, 0.05, out); },
+    fridge(cy, i, t, out) { if (i === 0) roomDrone(t, cy.end - cy.start, 50, 0.05, out); },
     clock(cy, i, t, out) { const n = Math.max(2, Math.round(0.5 / cy.sd)); if (i % n === 0) V.tick(t, 1.6, out); },
-    machine(cy, i, t, out) { if (i === 0) { drone(t, cy.end - cy.start, 41, 0.08, out, 'triangle', 160); drone(t, cy.end - cy.start, 82.4, 0.02, out); } },
+    machine(cy, i, t, out) { if (i === 0) { roomDrone(t, cy.end - cy.start, 41, 0.08, out, 'triangle', 160); roomDrone(t, cy.end - cy.start, 82.4, 0.02, out); } },
     drip(cy, i, t, out) { if ((i * 5 + cy.c * 3) % 7 === 0) V.drip(t + cy.sd * 0.5, 0.12, out); },
     rain(cy, i, t, out) { for (let k = 0; k < 3; k++) if (Math.random() < 0.55) noiseHit(t + Math.random() * cy.sd, 0.03 + Math.random() * 0.04, out, 3000 + Math.random() * 4000, 3, 0.03, 'bandpass'); },
     wind(cy, i, t, out) { if (i === 0) gust(t, cy.end - cy.start, 0.05, out, 420 + (cy.c % 3) * 90); }

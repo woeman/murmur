@@ -74,10 +74,10 @@
     pips(n, k) { return range(n).map(j => '<i class="' + (j < k ? 'on' : '') + '"></i>').join(''); },
     glow(x) { FX.glow = Math.max(0, Math.min(1, x)); $('#glow').style.opacity = (0.06 + 0.94 * Math.max(0, Math.min(1, x))).toFixed(3); },
     noise(x) { $('#noise').style.width = Math.max(0, Math.min(1, x)) * 100 + '%'; },
-    go(label, on) { const b = $('#go'); b.textContent = label; b.classList.toggle('on', !!on); },
+    go(label, on) { const b = $('#go'); b.textContent = label; b.classList.toggle('on', !!on); learnTag(); },
     ctx(label) { const b = $('#mMenu'); b.hidden = !label; b.textContent = label || ''; },
     padNames() { $('#padLs').textContent = Snd.names[set.lv] + ' · F'; $('#padRs').textContent = Snd.names[set.rv] + ' · J'; },
-    pace() { $('#paceV').textContent = 'Pace ' + set.pace + '%'; }
+    pace() { $('#paceV').textContent = 'Pace ' + Math.round(set.pace * (M && M.speed ? M.speed() : 1)) + '%'; }
   };
   function gridOf(p) {
     if (p.steps > 16) return null; prep(p);
@@ -96,12 +96,26 @@
     halt();
     E.c = 0; E.step = 0; E.cy = null; E.cycles.clear(); E.tg = [[], []]; E.fx = []; E.ending = false;
     E.nextT = ac.currentTime + (M.lead || 0.3); E.bus = Snd.newBus(); E.on = true;
+    feel.reset(); app.classList.add('playing'); keepAwake(true);
     E.timer = setInterval(sched, 25); sched();
     return true;
   }
   function halt() {
-    if (E.on) { E.on = false; clearInterval(E.timer); Snd.killBus(); }
+    if (E.on) { E.on = false; clearInterval(E.timer); Snd.killBus(); keepAwake(false); }
+    app.classList.remove('playing');
     E.to.forEach(clearTimeout); E.to = [];
+  }
+  // Keep the screen lit while a pattern plays, so mic play on a table never dims and pauses. Browsers without it just carry on.
+  let lock = null, awake = false, sleepT = 0;
+  async function keepAwake(on) {
+    clearTimeout(sleepT); awake = on;
+    if (!on) { sleepT = setTimeout(() => { if (lock) { lock.release().catch(() => {}); lock = null; } }, 3000); return; }
+    if (lock || !navigator.wakeLock) return;
+    try {
+      const w = await navigator.wakeLock.request('screen');
+      if (lock || !awake) { w.release().catch(() => {}); return; }
+      lock = w; w.addEventListener('release', () => { if (lock === w) lock = null; });
+    } catch (e) {}
   }
   function later(fn, t) { const ac = Snd.ctx(); E.to.push(setTimeout(fn, Math.max(0, (t - ac.currentTime + lat()) * 1000))); }
   function sched() {
@@ -147,9 +161,62 @@
     for (const x of E.tg[l]) { if (x.hit || x.miss) continue; const d = tt - x.t; if (Math.abs(d) < Math.abs(bd)) { bd = d; best = x; } }
     return best ? { x: best, d: bd } : null;
   }
+  // How tight you are: every scored hit since Begin, as seconds early (minus) or late (plus), for each thumb.
+  const feel = {
+    h: [],
+    reset() { this.h = []; this.strip(); },
+    add(l, d) { this.h.push([l, d]); if (this.h.length > 600) this.h.shift(); this.strip(); },
+    sums() {
+      const of = a => (a.length ? { n: a.length, mean: Math.round(a.reduce((x, y) => x + y[1], 0) / a.length * 1000), off: Math.round(a.reduce((x, y) => x + Math.abs(y[1]), 0) / a.length * 1000) } : null);
+      return this.h.length < 6 ? null : { all: of(this.h), L: of(this.h.filter(x => !x[0])), R: of(this.h.filter(x => x[0])) };
+    },
+    word: off => (off <= 25 ? 'Locked in' : off <= 45 ? 'Tight' : off <= 80 ? 'Loose' : 'Very loose'),
+    lean: m => (Math.abs(m) < 12 ? 'centred on the beat' : m < 0 ? 'rushing by ' + -m + ' ms' : 'dragging by ' + m + ' ms'),
+    short() { const s = this.sums(); return s ? ' ' + this.word(s.all.off) + ': ' + s.all.off + ' ms off on average, ' + this.lean(s.all.mean) + '.' : ''; },
+    text() {
+      const s = this.sums(); if (!s) return '';
+      let t = this.short().trim();
+      const both = s.L && s.R && s.L.n >= 4 && s.R.n >= 4;
+      // Thumbs pulling opposite ways cancel out in the average, so name each one instead.
+      if (both && Math.abs(s.L.mean - s.R.mean) >= 25) t = this.word(s.all.off) + ': ' + s.all.off + ' ms off on average. Left thumb ' + this.lean(s.L.mean) + ', right thumb ' + this.lean(s.R.mean) + '.';
+      if (both) {
+        const k = s.L.off - s.R.off;
+        t += Math.abs(k) < 10 ? ' Your thumbs match.' : k > 0 ? ' Your left thumb drifts more (' + s.L.off + ' ms, right ' + s.R.off + ' ms).' : ' Your right thumb drifts more (' + s.R.off + ' ms, left ' + s.L.off + ' ms).';
+      }
+      if (!micOn() && Math.abs(s.all.mean) >= 50 && Math.abs(s.all.mean) > s.all.off * 0.85) t += ' A lean that steady is often the phone, not you. Try Calibrate in Tune.';
+      return t;
+    },
+    // A small strip in the dial: the middle is the beat, left is early, right is late.
+    strip() {
+      const c = $('#feel'), on = this.h.length > 0 && M !== Quiet && M !== Leak;
+      c.hidden = !on; if (!on) return;
+      const { w, h, d } = fit(c), x = c.getContext('2d'); if (!w) return;
+      x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h);
+      x.fillStyle = 'rgba(233,223,199,.22)'; x.fillRect(0, h / 2 - 0.5, w, 1); x.fillStyle = 'rgba(233,223,199,.75)'; x.fillRect(w / 2 - 0.5, 0, 1, h);
+      const a = this.h.slice(-12);
+      a.forEach(([l, v], k) => { x.fillStyle = rgba(COL[l], (k + 1) / a.length); x.fillRect(w / 2 + Math.max(-1, Math.min(1, v / 0.15)) * (w / 2 - 2) - 1, l ? h / 2 : 1, 2, h / 2 - 1); });
+    },
+    // The bigger picture on the results card: a row for each thumb.
+    chart(c) {
+      const { w, h, d } = fit(c), x = c.getContext('2d'); if (!w) return;
+      x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h);
+      const rows = [0, 1].filter(l => this.h.some(y => y[0] === l)), rh = (h - 18) / rows.length, X = v => w / 2 + Math.max(-1, Math.min(1, v / 0.2)) * (w / 2 - 6);
+      x.fillStyle = 'rgba(232,163,61,.10)'; x.fillRect(X(-0.025), 0, X(0.025) - X(-0.025), h - 18);
+      x.fillStyle = 'rgba(233,223,199,.6)'; x.fillRect(w / 2 - 0.5, 0, 1, h - 18);
+      rows.forEach((l, k) => {
+        const y = k * rh, mine = this.h.filter(q => q[0] === l), a = Math.max(0.14, Math.min(0.7, 9 / mine.length));
+        x.fillStyle = rgba(COL[l], a); mine.forEach(q => x.fillRect(X(q[1]) - 1, y + 4, 2, rh - 8));
+        const m = X(mine.reduce((p, q) => p + q[1], 0) / mine.length);
+        x.fillStyle = rgba(COL[l], 1); x.beginPath(); x.moveTo(m - 5, y); x.lineTo(m + 5, y); x.lineTo(m, y + 7); x.closePath(); x.fill();
+      });
+      x.fillStyle = '#91866f'; x.font = '12px "IBM Plex Mono",monospace'; x.textBaseline = 'bottom';
+      x.textAlign = 'left'; x.fillText('early', 0, h); x.textAlign = 'center'; x.fillText('on the beat', w / 2, h); x.textAlign = 'right'; x.fillText('late', w, h);
+    }
+  };
   // A knock from the mic has no thumb. Give it to whichever layer has a beat closest to it, or to both when they share one.
   function lanesFor(tt) {
     if (M.rightOff && M.rightOff()) return [0];
+    if (M.leftOff && M.leftOff()) return [1];
     const a = nearest(0, tt), b = nearest(1, tt);
     if (!a || !b) return [b && !a ? 1 : 0];
     if (Math.abs(a.x.t - b.x.t) < 0.004) return [0, 1];
@@ -159,6 +226,7 @@
     const n = nearest(l, tt), cy = n ? E.cycles.get(n.x.c) : null;
     if (n && cy && Math.abs(n.d) <= cy.win[l]) {
       n.x.hit = true; cy.hit++; cy.taps++;
+      if (cy.scoring) feel.add(l, n.d);
       E.fx.push({ k: Math.abs(n.d) < 0.04 ? 'tight' : 'hit', l, i: n.x.i, t0: now });
       if (M.onHit) M.onHit(cy, l, n.d);
     } else {
@@ -173,6 +241,7 @@
     o = o || {};
     const ac = Snd.init(); if (!ac || !M) return;
     if (l === 1 && M.rightOff && M.rightOff()) { if (o.at == null) return; l = 0; }
+    if (l === 0 && M.leftOff && M.leftOff()) { if (o.at == null) return; l = 1; }
     const tt = o.at != null ? o.at : ac.currentTime - lat(), now = performance.now();
     const ls = l == null ? (E.on ? lanesFor(tt) : [0]) : [l];
     for (const k of ls) {
@@ -420,6 +489,7 @@
       ui.log('Log ' + pad2(i + 1), r.t, r.lines, r.math, gridOf(this.p)); ui.centre(this.p.q, '', '');
       ui.status('Press Begin. Listen first, then copy it.'); store.set('cur', i); this.ui();
     },
+    learn() { return { p: this.p, name: this.r.t, back: 'Back to the log' }; },
     needFor() { return this.p.steps * this.p.sd * paceMul() > 4 ? 2 : 3; },
     rightOff() { return !this.p.R.length; },
     preview() { return this.p; },
@@ -432,8 +502,8 @@
       return s >= this.need - 1 ? 0 : 1;
     },
     go() {
-      if (E.on) { halt(); this.ui(); ui.status('Stopped.'); return; }
-      this.unhush(); this.need = this.needFor();
+      if (E.on) { halt(); this.ui(); ui.status('Stopped.' + feel.short()); return; }
+      this.rough = 0; this.unhush(); this.need = this.needFor();
       this.listen = this.p.steps * this.p.sd * paceMul() < 2.5 ? 2 : 1; this.streak = 0; this.noise = 0;
       if (run()) ui.status('Listen' + (this.listen > 1 ? ' for two cycles' : '') + ', then join in.');
       this.ui();
@@ -441,10 +511,10 @@
     judge(cy) {
       if (!cy.scoring) { if (cy.c === this.listen - 1) ui.status(this.p.R.length ? 'Join in. Left thumb drip, right thumb hum.' : 'Join in with your left thumb.'); return; }
       const miss = cy.n - cy.hit, clean = !miss && !cy.stray;
-      this.streak = clean ? this.streak + 1 : 0;
+      this.streak = clean ? this.streak + 1 : 0; this.rough = clean ? 0 : (this.rough || 0) + 1;
       if (this.streak >= this.need) { this.finish(); return; }
       const why = (miss ? 'Missed ' + miss : 'Every beat caught') + (cy.stray ? ', ' + cy.stray + ' stray tap' + (cy.stray > 1 ? 's' : '') : '');
-      ui.status(clean ? (this.streak >= this.need - 1 ? 'Clean. The house goes quiet. Keep it alive.' : 'Clean cycle. ' + this.streak + ' of ' + this.need + '.') : why + '. The house plays again.');
+      ui.status(clean ? (this.streak >= this.need - 1 ? 'Clean. The house goes quiet. Keep it alive.' : 'Clean cycle. ' + this.streak + ' of ' + this.need + '.') : why + '. ' + (this.rough >= 3 && this.p.R.length ? 'Learn it, above, builds this up one thumb at a time.' : 'The house plays again.'));
       this.ui();
     },
     onHit(cy, l, bd) { if (cy.scoring) ui.centre(null, null, fbText(bd)); },
@@ -459,7 +529,7 @@
     finish() {
       halt(); if (!done.has(this.i)) earn('bonus', 6); done.add(this.i); store.set('done', [...done]); this.streak = this.need; this.ui(); ui.status('Transcribed.');
       const last = this.i >= D.LOGS.length - 1;
-      results({ art: 'logs/log-' + pad2(this.i + 1), title: 'Log ' + pad2(this.i + 1) + ' transcribed', text: this.r.out,
+      results({ art: 'logs/log-' + pad2(this.i + 1), title: 'Log ' + pad2(this.i + 1) + ' transcribed', text: this.r.out, feel: true,
         stats: [[done.size + ' / ' + D.LOGS.length, 'logs transcribed']],
         a: { label: 'Again', fn: () => this.go() },
         b: last ? { label: 'Try Leak', fn: () => goScreen('leak') } : { label: 'Next log', fn: () => this.load(this.i + 1) } });
@@ -526,7 +596,7 @@
       const lines = { Fluent: 'Every drop read. They will be talking about this for weeks.', Clear: 'Clear enough to transcribe. A few drops lost to the carpet.', Muffled: 'They caught the gist through the wall.', Static: 'Mostly noise, but they heard you trying.' };
       if (!failed) { earn('bonus', { Fluent: 8, Clear: 5, Muffled: 3, Static: 1 }[grade]); const key = 'leak' + this.k, b = best[key]; if (!b || this.score > b.score) { best[key] = { score: this.score, acc, grade }; store.set('best', best); } }
       results({ title: failed ? 'They went quiet' : this.tr.name + ': ' + grade,
-        text: failed ? 'The drops kept falling, but nobody was listening any more. Try a lower pace or a more generous timing window in Tune.' : lines[grade] + ' ' + pick(D.ENDS),
+        text: failed ? 'The drops kept falling, but nobody was listening any more. Try a lower pace or a more generous timing window in Tune.' : lines[grade] + ' ' + pick(D.ENDS), feel: true,
         stats: [[this.score.toLocaleString('en'), 'score'], [acc + '%', 'accuracy'], [this.max, 'best combo'], [this.perf, 'perfect'], [this.good, 'good'], [this.miss, 'missed']],
         a: { label: 'Tracks', fn: () => this.menu() }, b: { label: 'Play again', fn: () => this.go() } });
     },
@@ -741,7 +811,7 @@
       this.show(); this.ui();
     },
     go() {
-      if (E.on) { halt(); ui.status('Paused. Your locked loops are kept.'); this.ui(); return; }
+      if (E.on) { halt(); ui.status('Paused. Your locked loops are kept.' + feel.short()); this.ui(); return; }
       if (this.phase === 'play') this.fresh = true;
       if (run()) ui.status(this.phase === 'groove' ? 'The house plays.' : 'Listen, then copy the ' + PART[this.part].name.toLowerCase() + '.');
       this.ui();
@@ -749,7 +819,7 @@
     onEnd() {
       const ms = this.hits ? Math.round((this.err / this.hits) * 1000) : 0;
       if (this.from === 0) store.set('loops', 1);
-      results({ art: 'cards/loops', title: 'The whole house is playing', text: 'Every part locked, through four, seven and five. Somewhere behind the skirting board, someone is taking notes.',
+      results({ art: 'cards/loops', title: 'The whole house is playing', text: 'Every part locked, through four, seven and five. Somewhere behind the skirting board, someone is taking notes.', feel: true,
         stats: [[this.locks, 'parts locked'], [this.cycles, 'cycles played'], [ms + ' ms', 'average timing error']],
         a: { label: 'House', fn: () => goScreen('home') }, b: { label: 'Again', fn: () => { this.from = 0; this.reset(); } } });
       this.ui();
@@ -780,6 +850,7 @@
     id: 'bench', title: 'Workbench', ctxLabel: 'Edit',
     enter() { this.load(); },
     load() { halt(); this.p = prep(fromBench()); this.streak = 0; ui.log('Workbench', this.p.name, this.p.lines, this.p.math, gridOf(this.p)); ui.centre(this.p.q, '', ''); ui.status('Press Begin, or Edit to build something new.'); this.ui(); },
+    learn() { return { p: this.p, name: this.p.name, back: 'Back to the bench' }; },
     preview() { return this.p; },
     pattern() { return this.p; },
     scoring() { return true; },
@@ -792,7 +863,7 @@
       this.ui();
     },
     onHit(cy, l, bd) { ui.centre(null, null, fbText(bd)); },
-    go() { if (E.on) { halt(); ui.status('Stopped.'); this.ui(); return; } this.streak = 0; if (run()) ui.status('Playing. Join in when ready.'); this.ui(); },
+    go() { if (E.on) { halt(); ui.status('Stopped.' + feel.short()); this.ui(); return; } this.streak = 0; if (run()) ui.status('Playing. Join in when ready.'); this.ui(); },
     ui() { ui.go(E.on ? 'Stop' : 'Begin', E.on); ui.centre(null, this.streak ? 'streak ' + this.streak : ''); ui.glow(Math.min(1, this.streak / 6)); ui.noise(0); $('#padR').disabled = !this.p.R.length; },
     menu() { renderBench(); openSheet('#sBench'); }
   };
@@ -816,10 +887,11 @@
     rightOff() { return !this.p.R.length; },
     scoring(cy) { return cy.c >= this.listen; },
     guide(cy) { return cy.c < this.listen ? 1 : this.streak >= 3 ? 0 : 0.5; },
+    learn() { return { p: this.p, name: this.r.name, back: 'Back to the room' }; },
     voice(l, t) { Snd.roomPad(this.r.gv[l], t, 0.9); },
     onStep(cy, i, t) { Snd.room(this.r.amb, cy, i, t, E.bus); },
     go() {
-      if (E.on) { halt(); ui.status('Stopped.'); this.ui(); return; }
+      if (E.on) { halt(); ui.status('Stopped.' + feel.short()); this.ui(); return; }
       this.streak = 0; this.listen = this.p.steps * this.p.sd * paceMul() < 2.5 ? 2 : 1;
       if (run()) ui.status('Listen to the room, then join in.'); this.ui();
     },
@@ -834,7 +906,7 @@
     onHit(cy, l, bd) { if (cy.scoring) ui.centre(null, null, fbText(bd)); },
     settle() {
       halt(); house.settle(this.r.id); earn('bonus', 5); this.ui();
-      results({ title: this.r.name + ' is settled', text: this.r.settled, more: 'Trust ' + house.s.trust + '.',
+      results({ title: this.r.name + ' is settled', text: this.r.settled, more: 'Trust ' + house.s.trust + '.', feel: true,
         stats: [[house.s.settled.length + ' / ' + D.ROOMS.length, 'rooms settled'], [house.s.opened.length + ' / ' + D.ROOMS.length, 'rooms open']],
         a: { label: 'The house', fn: () => this.menu() }, b: { label: 'Keep playing', fn: () => this.go() } });
     },
@@ -895,6 +967,8 @@
       $('#padLs').textContent = Snd.names[rt.p.gv[0]] || ''; $('#padRs').textContent = Snd.names[rt.p.gv[1]] || '';
       this.ui();
     },
+    // Not during the rite itself: leaving part-way would spend the day's one go.
+    learn() { return this.mode === 'rite' && E.on ? null : { p: this.p, name: this.rt.name, back: 'Back to the rite' }; },
     noPace() { return this.mode === 'rite' && E.on; },
     preview() { return this.p; },
     pattern(c) { return this.mode === 'rite' && c >= this.listen + this.cycles ? null : this.p; },
@@ -913,7 +987,7 @@
       this.ui();
     },
     go() {
-      if (E.on) { halt(); ui.status(this.mode === 'rite' ? 'Stopped. The rest of the rite counts as missed.' : 'Stopped.'); this.ui(); return; }
+      if (E.on) { halt(); ui.status(this.mode === 'rite' ? 'Stopped. The rest of the rite counts as missed.' : 'Stopped.' + feel.short()); this.ui(); return; }
       this.start(this.mode === 'rite' && !rites[this.rt.key] ? 'rite' : 'practice');
     },
     onHit(cy, l, bd) { if (!cy.scoring) return; if (Math.abs(bd) < 0.04) cy.tight++; cy.err += Math.abs(bd); ui.centre(null, null, fbText(bd)); },
@@ -935,7 +1009,7 @@
       while (this.rows.length < this.cycles) this.rows.push({ cells: 'm'.repeat(n), stray: 0, err: 0, en: 0 });
       rites[this.rt.key] = { rows: this.rows.map(r => Object.assign({}, r, { cells: r.cells.split('') })), mic: !!micOn(), at: Date.now() }; saveRites();
       this.mode = 'practice'; this.spent = false; earn('rite', 8); this.ui();
-      ui.status('Rite played. Here is your card.'); renderRite(); openSheet('#sRite');
+      ui.status('Rite played. Here is your card.'); renderRite(); openSheet('#sRite'); $('#rtMsg').textContent = feel.text();
     },
     ui() {
       // Leaving the rite part-way (Stop, Tune or the phone locking) still spends today's go.
@@ -1015,9 +1089,100 @@
     card.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'murmur-rite-' + HS.rite().no + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/png');
   };
 
+  /* ---------- Learn it: one thumb, the other thumb, then both, slowly at first and speeding up ---------- */
+  const STEPS = [['L', 0.7], ['R', 0.7], ['B', 0.55], ['B', 0.7], ['B', 0.85], ['B', 1]];
+  const HAND = { L: 'Left thumb', R: 'Right thumb', B: 'Both thumbs' };
+  let lesson = null;
+  const Learn = {
+    id: 'learn', title: 'Learn it', ctxLabel: 'Skip step', need: 2, k: 0, src: {},
+    get slow() { return 1 / this.speed(); },
+    get trust() { return this.src.from !== 'rite'; },
+    speed() { return STEPS[this.k][1]; },
+    hand() { return STEPS[this.k][0]; },
+    enter() {
+      if (!lesson) { const i = store.get('cur', 0), r = D.LOGS[i] && D.LOGS[i].p.R.length ? D.LOGS[i] : D.LOGS[2]; lesson = { p: r.p, name: r.t, from: 'logs', back: 'Back to the log' }; }
+      this.src = lesson; const p = lesson.p, cut = (L, R) => prep(Object.assign({}, p, { L, R, _ok: false }));
+      this.ps = { L: cut(p.L, []), R: cut([], p.R), B: cut(p.L, p.R) };
+      this.k = 0; this.streak = 0; this.show(); ui.status('Press Begin. Your left thumb first; the house plays the rest.'); this.ui();
+    },
+    p() { return this.ps[this.hand()]; },
+    preview() { return this.p(); },
+    leftOff() { return this.hand() === 'R'; },
+    rightOff() { return this.hand() === 'L'; },
+    show() {
+      ui.log('Step ' + (this.k + 1) + ' of ' + STEPS.length, this.src.name, HAND[this.hand()] + (this.hand() === 'B' ? (this.speed() < 1 ? ', slowly.' : ', at full pace.') : ' alone. The house plays the other part.') + ' Two clean cycles moves you on.', '', gridOf(this.p()));
+      const gv = this.src.p.gv; if (gv) { $('#padLs').textContent = Snd.names[gv[0]] || gv[0]; $('#padRs').textContent = Snd.names[gv[1]] || gv[1]; }
+      ui.pace();
+    },
+    // Move to step k from the cycle about to start. A change of hands gets a cycle to listen to first.
+    to(k, say, t) {
+      const was = this.hand(); this.k = k; this.streak = 0; this.rough = 0; if (this.hand() !== was) this.fresh = true;
+      later(() => { this.show(); ui.status(say); this.ui(); }, t);
+    },
+    pattern(c) {
+      const pv = E.cycles.get(c - 1);
+      if (pv && pv.scoring && pv.st === this.k && pv.hit === pv.n && !pv.stray && this.streak + 1 >= this.need) {
+        pv.used = true;
+        if (this.k >= STEPS.length - 1) return null;
+        const h = STEPS[this.k + 1][0], pc = Math.round(set.pace * STEPS[this.k + 1][1]);
+        this.to(this.k + 1, h === 'R' ? 'Good. Now your right thumb. Listen first.' : this.hand() === 'R' ? 'Now both, slowly. Listen first.' : 'Good. A little faster: ' + pc + '%.', E.nextT);
+      }
+      if (this.fresh) { this.fresh = false; this.listenEnd = c + (this.p().steps * this.p().sd * paceMul() < 2.5 ? 2 : 1); }
+      return this.p();
+    },
+    scoring(cy) { cy.st = this.k; return cy.c >= this.listenEnd; },
+    guide(cy) { return cy.scoring ? 0.55 : 1; },
+    voice(l, t) { const gv = this.src.p.gv; if (gv) Snd.roomPad(gv[l], t, 0.9); else Snd.pad(l ? set.rv : set.lv, t, 0.9, E.cy ? E.cy.c : 0); },
+    // While one thumb works, the house plays the other part softly, so you hear where yours sits.
+    onStep(cy, i, t) {
+      const h = STEPS[cy.st][0]; if (h === 'B') return;
+      const l = h === 'L' ? 1 : 0; if ((l ? this.ps.B.Rs : this.ps.B.Ls).has(i)) Snd.guide(l, t, 0.35, E.bus, false, cy.p.gv);
+    },
+    judge(cy) {
+      if (cy.used || cy.st !== this.k) return;
+      if (!cy.scoring) { if (cy.c === this.listenEnd - 1) ui.status('Join in. ' + HAND[this.hand()] + '.'); return; }
+      const miss = cy.n - cy.hit, clean = !miss && !cy.stray;
+      this.streak = clean ? this.streak + 1 : 0; this.rough = clean ? 0 : this.rough + 1;
+      if (clean) ui.status('Clean. ' + Math.min(this.streak, this.need) + ' of ' + this.need + '.');
+      else if (this.rough >= 3 && this.hand() === 'B' && this.speed() > 0.55) { this.to(this.k - 1, 'Easing back a little. Take your time.', E.cy ? E.cy.end : 0); return; }
+      else ui.status((miss ? 'Missed ' + miss : 'Every beat caught') + (cy.stray ? ', ' + cy.stray + ' stray' : '') + '. ' + (this.rough >= 3 ? 'Stop tapping for a cycle and just listen.' : 'Again.'));
+      this.ui();
+    },
+    onHit(cy, l, bd) { if (cy.scoring) ui.centre(null, null, fbText(bd)); },
+    go() {
+      if (E.on) { halt(); ui.status('Stopped.' + feel.short()); this.show(); this.ui(); return; }
+      this.streak = 0; this.rough = 0; this.fresh = true; this.listenEnd = 0;
+      if (run()) ui.status('Listen, then join in. ' + HAND[this.hand()] + '.'); this.ui();
+    },
+    onEnd() {
+      const seen = store.get('learned', []); if (!seen.includes(this.src.name)) { store.set('learned', seen.concat(this.src.name).slice(-60)); if (this.trust) earn('bonus', 3); }
+      this.ui();
+      results({ title: 'You have it: ' + this.src.name, text: 'One thumb, then the other, then both at full pace.', feel: true,
+        a: { label: 'Again', fn: () => { this.enter(); } }, b: { label: this.src.back, fn: () => goScreen(this.src.from) } });
+    },
+    ui() {
+      ui.go(E.on ? 'Stop' : 'Begin', E.on); ui.centre({ L: 'Left', R: 'Right', B: this.src.p.q }[this.hand()], ui.pips(this.need, Math.min(this.need, this.streak)));
+      ui.glow((this.k + this.streak / this.need) / STEPS.length); ui.noise(0);
+      $('#padL').disabled = this.leftOff(); $('#padR').disabled = this.rightOff();
+    },
+    menu() { this.k = (this.k + 1) % STEPS.length; this.streak = 0; this.show(); ui.status('Step ' + (this.k + 1) + ': ' + HAND[this.hand()].toLowerCase() + ', ' + Math.round(set.pace * this.speed()) + '%. Press Begin.'); },
+    leave() { $('#padL').disabled = false; }
+  };
+  // The Learn it button beside a pattern's name. In a lesson it takes you back.
+  function learnTag() {
+    const b = $('#learn'), x = M === Learn ? null : M && M.learn && M.learn();
+    b.hidden = !(M === Learn || (x && x.p.L.length && x.p.R.length));
+    b.textContent = M === Learn ? 'Back' : 'Learn it'; b.classList.toggle('nudge', M === Logs && Logs.rough >= 3);
+  }
+  $('#learn').onclick = () => {
+    if (M === Learn) { goScreen(Learn.src.from); return; }
+    const x = M && M.learn && M.learn(); if (!x) return;
+    lesson = Object.assign({ from: M.id }, x); goScreen('learn');
+  };
+
   /* ---------- screens and sheets ---------- */
-  const MODES = { logs: Logs, leak: Leak, loops: Loops, eaves: Eaves, quiet: Quiet, bench: Bench, room: Room, rite: Rite };
-  const HASH = { logs: 'logs', leak: 'leak', loops: 'loops', eaves: 'eavesdrop', quiet: 'quiet', bench: 'workbench', room: 'house', rite: 'rite', info: 'how-to-play' };
+  const MODES = { learn: Learn, logs: Logs, leak: Leak, loops: Loops, eaves: Eaves, quiet: Quiet, bench: Bench, room: Room, rite: Rite };
+  const HASH = { learn: 'learn', logs: 'logs', leak: 'leak', loops: 'loops', eaves: 'eavesdrop', quiet: 'quiet', bench: 'workbench', room: 'house', rite: 'rite', info: 'how-to-play' };
   let screenName = 'home';
   function goScreen(name, fromHash) {
     halt(); closeSheets(); if (M && M.leave) M.leave();
@@ -1042,7 +1207,7 @@
   addEventListener('hashchange', () => { if (skipHash) { skipHash = false; return; } const k = fromHashName(); if (k !== screenName) goScreen(k, true); });
 
   function openSheet(id) { $$('.sheet').forEach(s => (s.hidden = true)); $(id).hidden = false; }
-  function closeSheets() { $$('.sheet').forEach(s => (s.hidden = true)); if (micTune) { micTune = false; micCal = micTeach = null; syncMic(); } }
+  function closeSheets() { stopCal(); $$('.sheet').forEach(s => (s.hidden = true)); if (micTune) { micTune = false; micCal = micTeach = null; syncMic(); } }
   $$('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s || e.target.closest('[data-close]')) closeSheets(); }));
 
   function results(o) {
@@ -1051,9 +1216,10 @@
     $('#dT').textContent = o.title; $('#dP').textContent = (o.text || '') + (o.more ? ' ' + o.more : '');
     $('#dS').innerHTML = (o.stats || []).map(s => '<div class="stat"><b>' + esc(s[0]) + '</b><span>' + esc(s[1]) + '</span></div>').join('');
     const A = $('#dA'), B = $('#dB');
+    const ft = o.feel ? feel.text() : ''; $('#dFeel').hidden = !ft; $('#dFeelT').textContent = ft;
     A.textContent = o.a.label; B.textContent = o.b.label;
     A.onclick = () => { closeSheets(); o.a.fn(); }; B.onclick = () => { closeSheets(); o.b.fn(); };
-    openSheet('#sDone');
+    openSheet('#sDone'); if (ft) feel.chart($('#dFeelC'));
   }
 
   function renderHome() {
@@ -1181,22 +1347,42 @@
   };
   // Calibration: twelve woodblock clicks; the median gap between click and tap becomes the ear delay.
   let cal = null;
-  $('#oCal').onclick = () => {
+  function stopCal() { if (!cal) return; clearTimeout(cal.t); cal = null; Snd.killBus(); }
+  function calibrate(say, finish) {
     const ac = Snd.init(); if (!ac) return;
-    const n = 12, iv = 0.6, t0 = ac.currentTime + 0.8, clicks = range(n).map(k => t0 + k * iv);
-    clicks.forEach((t, k) => Snd.play('block', t, k % 4 === 0 ? 1 : 0.7));
-    cal = { taps: [], clicks }; $('#calBox').hidden = false; $('#calMsg').textContent = 'Tap the big button on every click.';
-    setTimeout(() => {
+    stopCal();
+    const n = 12, iv = 0.6, bus = Snd.newBus(), t0 = ac.currentTime + 0.8, clicks = range(n).map(k => t0 + k * iv);
+    clicks.forEach((t, k) => Snd.play('block', t, k % 4 === 0 ? 1 : 0.7, bus));
+    cal = { taps: [], clicks }; say('Tap the big button on every click.');
+    cal.t = setTimeout(() => {
       const c = cal; cal = null; if (!c) return;
       const off = c.taps.map(tp => { let b = 9; for (const ck of c.clicks.slice(2)) { const d = tp - ck; if (Math.abs(d) < Math.abs(b)) b = d; } return b; }).filter(d => Math.abs(d) < 0.3).sort((a, b) => a - b);
-      if (off.length < 5) { $('#calMsg').textContent = 'Not enough taps landed. Try again.'; return; }
+      if (off.length < 5) { say('Not enough taps landed. Try again.'); finish(false); return; }
       const med = off[off.length >> 1];
-      set.delay = Math.max(-100, Math.min(250, Math.round(((med - Snd.latency()) * 1000) / 5) * 5)); saveSet(); renderTune();
-      $('#calMsg').textContent = 'Done. Ear delay set to ' + set.delay + ' ms.';
+      set.delay = Math.max(-100, Math.min(250, Math.round(((med - Snd.latency()) * 1000) / 5) * 5)); saveSet();
+      say('Done. Ear delay set to ' + set.delay + ' ms.'); finish(true);
     }, (t0 - ac.currentTime + n * iv + 0.4) * 1000);
+  }
+  $('#oCal').onclick = () => { $('#calBox').hidden = false; calibrate(t => { $('#calMsg').textContent = t; }, ok => { if (ok) renderTune(); }); };
+  ['#calPad', '#fcPad'].forEach(id => $(id).addEventListener('pointerdown', e => {
+    e.preventDefault(); const ac = Snd.ctx(), el = e.currentTarget; if (!cal || !ac) return;
+    cal.taps.push(ac.currentTime); el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 90);
+  }));
+  // The first time you press Begin, offer to match the game to this phone. Asked once, and easy to skip.
+  let afterCal = null;
+  const wantsCal = () => !store.get('calAsked', 0) && !set.delay && !set.mic && M && M !== Eaves;
+  function offerCal(fn) {
+    store.set('calAsked', 1); afterCal = fn;
+    $('#fcPad').hidden = true; $('#fcMsg').textContent = ''; $('#fcGo').textContent = 'Match my phone'; $('#fcSkip').hidden = false; $('#fcSkip').textContent = 'Not now'; $('#fcGo').hidden = false; $('#fcGo').dataset.done = '';
+    openSheet('#sCal');
+  }
+  const playOn = () => { closeSheets(); const f = afterCal; afterCal = null; if (f) f(); };
+  $('#fcSkip').onclick = playOn;
+  $('#fcGo').onclick = e => {
+    if (e.currentTarget.dataset.done) { playOn(); return; }
+    $('#fcPad').hidden = false; $('#fcGo').hidden = true;
+    calibrate(t => { $('#fcMsg').textContent = t; }, ok => { $('#fcGo').hidden = false; $('#fcGo').textContent = ok ? 'Start playing' : 'Try again'; $('#fcGo').dataset.done = ok ? '1' : ''; $('#fcPad').hidden = ok; $('#fcSkip').hidden = ok; });
   };
-  $('#calPad').addEventListener('pointerdown', e => { e.preventDefault(); const ac = Snd.ctx(); if (cal && ac) { cal.taps.push(ac.currentTime); e.currentTarget.classList.add('hit'); const el = e.currentTarget; setTimeout(() => el.classList.remove('hit'), 90); } });
-
 
   /* ---------- mic play: knock on a table and the knock is the tap ---------- */
   let micBusy = false, micTune = false, micCal = null, micTeach = null, lvlNow = 0;
@@ -1227,7 +1413,7 @@
     const at = m.t - set.micDelay / 1000;
     let l = null;
     // High and low: a knuckle (bright) plays the left layer, a palm or fist (dull) plays the right.
-    if (set.micSplit === 'split' && !(M.rightOff && M.rightOff())) l = m.ratio >= set.micRatio ? 0 : 1;
+    if (set.micSplit === 'split' && !(M.rightOff && M.rightOff()) && !(M.leftOff && M.leftOff())) l = m.ratio >= set.micRatio ? 0 : 1;
     tap(l, { at, silent: true });
   }
   // The meter runs on the same scale as the sensitivity slider, so the marker shows where a knock has to reach.
@@ -1385,11 +1571,12 @@
   /* ---------- wiring ---------- */
   $$('[data-go]').forEach(b => b.addEventListener('click', () => (b.closest('#home') && INTRO[b.dataset.go]) ? intro(b.dataset.go) : goScreen(b.dataset.go)));
   $$('[data-home]').forEach(b => b.addEventListener('click', () => goScreen('home')));
-  $$('[data-tune]').forEach(b => b.addEventListener('click', () => { halt(); if (M) M.ui(); renderTune(); $('#calBox').hidden = true; openSheet('#sTune'); micTune = true; $('#micMsg').textContent = ''; syncMic(); }));
+  $$('[data-tune]').forEach(b => b.addEventListener('click', () => { halt(); if (M) M.ui(); renderTune(); $('#calBox').hidden = true; openSheet('#sTune'); if (set.mic) $('#micFold').open = true; micTune = true; $('#micMsg').textContent = ''; syncMic(); }));
   $('#houseTag').onclick = openHouse;
   $('#riteTag').onclick = () => { goScreen('rite'); renderRite(); openSheet('#sRite'); };
   $('#mMenu').onclick = () => { if (M) { if (M !== Quiet) halt(); M.menu(); if (M.ui) M.ui(); } };
-  $('#go').onclick = () => { if (M) M.go(); const n = store.get('nights', []), d = new Date().toDateString(); if (!n.includes(d)) { n.push(d); store.set('nights', n.slice(-30)); } };
+  const begin = () => { if (M) M.go(); const n = store.get('nights', []), d = new Date().toDateString(); if (!n.includes(d)) { n.push(d); store.set('nights', n.slice(-30)); } };
+  $('#go').onclick = () => { if (!E.on && wantsCal()) offerCal(begin); else begin(); };
   const pace = d => {
     if (M && M.noPace && M.noPace()) { ui.status('The rite plays at 100% pace. Practise at any pace.'); return; }
     set.pace = Math.max(50, Math.min(150, set.pace + d)); saveSet(); ui.pace();
@@ -1471,7 +1658,7 @@
     requestAnimationFrame(frame);
   }
 
-  if (/[?&]debug/.test(location.search)) window.__murmur = { E, tap, Snd, lat, Loops, house, Rite, Room, rites, set, onKnock, MIC };
+  if (/[?&]debug/.test(location.search)) window.__murmur = { E, tap, Snd, lat, Loops, house, Rite, Room, rites, set, onKnock, MIC, Learn, Logs, feel };
   window.claude && window.claude.hot && window.claude.hot.snapshot && window.claude.hot.snapshot(() => ({ screen: screenName }));
   setTimeout(news, 900);
   const start = d => { const s = (d && d.screen) || fromHashName(); goScreen(MODES[s] || s === 'info' ? s : 'home', true); requestAnimationFrame(frame); };

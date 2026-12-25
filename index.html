@@ -55,8 +55,8 @@
 
 <section class="screen" id="play" hidden>
   <header class="top"><button class="tb back" data-home>‹ House</button><span class="mtitle" id="mTitle"></span><button class="tb mic" id="mMic" data-tune hidden aria-label="Mic play is on. Open Tune">Mic</button><button class="tb" id="mMenu"></button><button class="tb" data-tune>Tune</button></header>
-  <section class="log"><h1><span id="lt1"></span><b id="lt2"></b></h1><p id="ll"></p><div id="grid" hidden><div class="ga"></div><div class="gb"></div></div><p class="m" id="lm"></p></section>
-  <div class="stage" id="stage"><img data-art="room" alt=""><div class="leak-print" aria-hidden="true"></div><div class="leak-flame" aria-hidden="true"></div><div class="stamp-pop" aria-hidden="true"><img alt=""></div><canvas id="dial" aria-label="Rhythm dial"></canvas><div class="centre"><div id="ratio"></div><div id="pips"></div><div id="fb"></div></div></div>
+  <section class="log"><button class="learn" id="learn" hidden>Learn it</button><h1><span id="lt1"></span><b id="lt2"></b></h1><p id="ll"></p><div id="grid" hidden><div class="ga"></div><div class="gb"></div></div><p class="m" id="lm"></p></section>
+  <div class="stage" id="stage"><img data-art="room" alt=""><div class="leak-print" aria-hidden="true"></div><div class="leak-flame" aria-hidden="true"></div><div class="stamp-pop" aria-hidden="true"><img alt=""></div><canvas id="dial" aria-label="Rhythm dial"></canvas><div class="centre"><div id="ratio"></div><div id="pips"></div><div id="fb"></div><canvas id="feel" aria-hidden="true" hidden></canvas></div></div>
   <div class="status" id="status" aria-live="polite"></div>
   <div class="wall" aria-hidden="true"><div class="board"><div class="noise" id="noise"></div></div><div class="glow" id="glow"></div></div>
   <div class="ctrl"><div class="pace"><button id="pDn" aria-label="Slower">−</button><span id="paceV">Pace 100%</span><button id="pUp" aria-label="Faster">+</button></div><button class="go" id="go">Begin</button></div>
@@ -86,6 +86,10 @@ hum  x · · x · ·</pre>
 
   <h2>Timing</h2>
   <p>Each tap is judged against the nearest beat. The window is 90 ms on Tight, 150 ms on Fair and 240 ms on Generous; change it in Tune. Under the dial you'll see whether you were locked in, early or late. If every tap reads late, use <b>Calibrate</b> in Tune: tap along to twelve clicks and Murmur sets your ear delay for you.</p>
+  <p>The small strip in the dial shows your last few taps: the middle is the beat, left is early and right is late. When you finish, you see how far off the beat you were on average, whether you rush or drag, and which thumb drifts more. A pattern can be clean and still loose, so use it to tighten up.</p>
+
+  <h2>Learn it</h2>
+  <p>Stuck on a rhythm? Press <b>Learn it</b> beside its name in Logs, the Workbench, the rooms or the daily rite. You play the left thumb alone, then the right, while the house plays the other part. Then both together, slowly, and it speeds up as you get it right. Two clean cycles moves you on, and it eases back if you struggle.</p>
 
   <img class="howto" src="art/onboarding/first-night-log.webp" alt="" loading="lazy" onerror="this.remove()">
   <h2>The modes</h2>
@@ -125,7 +129,7 @@ hum  x · · x · ·</pre>
   <ul>
     <li>Start at 70% pace and speed up only once a pattern feels boring.</li>
     <li>Say it out loud. 3 against 2 is "not dif-fi-cult"; 3 against 4 is "pass the god-damn butter". Each syllable is a tap.</li>
-    <li>Learn the combined rhythm on one thumb first, then split it between two.</li>
+    <li>Use <b>Learn it</b> to take a rhythm one thumb at a time.</li>
     <li>Watch the shapes, not the dots. Your eyes learn triangles faster than numbers.</li>
   </ul>
   <p class="dim">Murmur is a prototype. Sound is made live in your browser, and progress is saved only on this device.</p>
@@ -178,23 +182,25 @@ hum  x · · x · ·</pre>
 <div class="sheet" id="sTune" hidden><div>
   <div class="sh"><h2>Tune</h2><button class="tb" data-close>Close</button></div>
   <div class="card-art"><img data-art="cards/tune" alt="" loading="lazy"></div>
-  <p class="card-lede">Pick what your thumbs play and how the house band sounds.</p>
-  <div class="opt col"><span>House band<small>Jungle: breaks cut to each meter, dark jazzy chords, salsa percussion, 808s. Techno: evil, driving, with hats everywhere. Kitchen: the original pipes, chimes and kettle.</small></span><div class="seg" id="oStyle"><button data-s="jungle">Jungle</button><button data-s="techno">Techno</button><button data-s="kitchen"><img class="tok" data-art="tokens/wind-chimes" alt="" loading="lazy"><img class="tok" data-art="tokens/kettle" alt="" loading="lazy">Kitchen</button></div></div>
-  <div class="opt col"><span>Chords<small>The chord progression the Jungle band plays, one chord per cycle. Rotation moves through all three, resting on a D pedal between them.</small></span><div class="seg" id="oProg"></div></div>
-  <div class="opt col"><span>Bass<small>The bass that plays around the keys in the Jungle band.</small></span><div class="seg" id="oBass"></div></div>
-  <div class="opt col"><span>Keys<small>The electric keyboard in the Jungle band. Tap one to hear it.</small></span><div class="seg" id="oKeys"></div></div>
-  <div class="opt col"><span>Left thumb sound</span><div class="seg" id="oLv"></div></div>
-  <div class="opt col"><span>Right thumb sound</span><div class="seg" id="oRv"></div></div>
-  <div class="opt col"><span>Timing window</span><div class="seg" id="oWin"><button data-w="tight">Tight</button><button data-w="fair">Fair</button><button data-w="generous">Generous</button></div></div>
-  <label class="opt"><span>Glow, glass and drifting dust<small>Turn off if your phone runs hot or stutters</small></span><input type="checkbox" id="oFx"></label>
-  <label class="opt"><span>Faint tick on every pulse</span><input type="checkbox" id="oTick"></label>
-  <label class="opt"><span>Buzz on beat one<small>Android phones only</small></span><input type="checkbox" id="oBuzz"></label>
+  <h3>Timing</h3>
   <div class="opt col"><div class="spread"><span>Ear delay</span><span id="oDv">0 ms</span></div>
     <input type="range" id="oDelay" min="-100" max="250" step="5" aria-label="Ear delay">
-    <p>Raise it if every tap is marked late, for example with Bluetooth headphones. Or let Murmur measure it:</p>
+    <p>Every tap marked late? Raise it, or let Murmur measure it. Do it again if you change headphones.</p>
     <button class="chip" id="oCal">Calibrate by tapping</button>
     <div id="calBox" hidden><button class="calpad" id="calPad">Tap here on every click</button><p id="calMsg"></p></div>
   </div>
+  <div class="opt col"><span>Timing window</span><div class="seg" id="oWin"><button data-w="tight">Tight</button><button data-w="fair">Fair</button><button data-w="generous">Generous</button></div></div>
+  <h3>Sounds</h3>
+  <div class="opt col"><span>Left thumb sound</span><div class="seg" id="oLv"></div></div>
+  <div class="opt col"><span>Right thumb sound</span><div class="seg" id="oRv"></div></div>
+  <div class="opt col"><span>House band<small>Jungle: breaks cut to each meter, dark jazzy chords, salsa percussion, 808s. Techno: evil, driving, with hats everywhere. Kitchen: the original pipes, chimes and kettle.</small></span><div class="seg" id="oStyle"><button data-s="jungle">Jungle</button><button data-s="techno">Techno</button><button data-s="kitchen"><img class="tok" data-art="tokens/wind-chimes" alt="" loading="lazy"><img class="tok" data-art="tokens/kettle" alt="" loading="lazy">Kitchen</button></div></div>
+  <details class="fold"><summary><span>More band sounds<small>Chords, bass and keys for the Jungle band</small></span></summary>
+  <div class="opt col"><span>Chords<small>The chord progression the Jungle band plays, one chord per cycle. Rotation moves through all three, resting on a D pedal between them.</small></span><div class="seg" id="oProg"></div></div>
+  <div class="opt col"><span>Bass<small>The bass that plays around the keys in the Jungle band.</small></span><div class="seg" id="oBass"></div></div>
+  <div class="opt col"><span>Keys<small>The electric keyboard in the Jungle band. Tap one to hear it.</small></span><div class="seg" id="oKeys"></div></div>
+  </details>
+  <h3>More</h3>
+  <details class="fold" id="micFold"><summary><span>Play with the mic<small>Knock on a table or a real drum</small></span></summary>
   <div class="opt col" id="micOpt"><label class="spread"><span>Play with the mic<small>Knock on a table, a book or a real drum instead of the screen. The phone listens for each knock. Nothing is recorded or sent; the sound stays on this device.</small></span><input type="checkbox" id="oMic"></label>
     <div id="micBox" hidden>
       <div class="micmeter" aria-hidden="true"><i id="micLvl"></i><b id="micThr"></b></div>
@@ -208,7 +214,23 @@ hum  x · · x · ·</pre>
       <p id="micMsg"></p>
     </div>
   </div>
+  </details>
+  <details class="fold"><summary><span>Screen, ticks and buzz<small>Effects, the pulse tick and the beat-one buzz</small></span></summary>
+  <label class="opt"><span>Glow, glass and drifting dust<small>Turn off if your phone runs hot or stutters</small></span><input type="checkbox" id="oFx"></label>
+  <label class="opt"><span>Faint tick on every pulse</span><input type="checkbox" id="oTick"></label>
+  <label class="opt"><span>Buzz on beat one<small>Android phones only</small></span><input type="checkbox" id="oBuzz"></label>
+  </details>
   <div class="opt"><span>Clear progress and scores</span><button class="chip" id="oReset">Reset</button></div>
+</div></div>
+
+<div class="sheet" id="sCal" hidden><div>
+  <div class="sh"><h2>Match your phone</h2></div>
+  <p>Every phone plays sound a moment late, and Bluetooth headphones later still. Tap along to twelve clicks and Murmur will judge your timing fairly. It takes ten seconds.</p>
+  <button class="calpad" id="fcPad" hidden>Tap here on every click</button>
+  <p id="fcMsg" role="status"></p>
+  <button class="cta" id="fcGo">Match my phone</button>
+  <button class="cta alt" id="fcSkip">Not now</button>
+  <p class="dim">You can do this any time in Tune.</p>
 </div></div>
 
 <div class="sheet" id="sHouse" hidden><div>
@@ -251,6 +273,7 @@ hum  x · · x · ·</pre>
   <h2 id="dT"></h2>
   <p id="dP" style="color:var(--amber)"></p>
   <div class="stats" id="dS"></div>
+  <div class="feel" id="dFeel" hidden><canvas id="dFeelC" aria-hidden="true"></canvas><p id="dFeelT"></p></div>
   <div class="two"><button class="cta alt" id="dA"></button><button class="cta" id="dB"></button></div>
 </div></div>
 

@@ -16,7 +16,10 @@ Built for phones first, and it also works on a laptop (F and J for the two thumb
 - **Workbench**: build any polyrhythm (a against b) or meter (groups of 2, 3 and 4), see the maths, and jam with the house band.
 - **Today's rite**: one pattern a day, the same for everyone, picked from the date in Sydney time (easy early in the week, harder towards the weekend, a long odd meter on Sundays). Practise freely, then play it once: eight cycles at 100% pace. You get a share card (a picture and a short text with one square per cycle).
 - **The house**: the house remembers you. Clean cycles in any mode earn trust (up to 60 a day), and finishing things earns more. Trust opens new rooms, each with its own household sounds and meter (5/4, 7/8, 5 : 3, 11/8, E(5,12), 7 : 4, 13/8), and now and then the Quen leave a keepsake behind the skirting board: a seed, a scrap of notation or a line of lore, at most one a day. Away a week or more and they go a little shy: some trust fades, never a room or a keepsake, and it comes back twice as fast.
+- **Learn it**: a button beside any two-thumb pattern in Logs, the Workbench, the rooms and the daily rite. Left thumb alone, right thumb alone (the house plays the other part), then both, starting slowly and speeding up as you play clean.
 - **How to play**: the full guide, inside the app.
+
+After you play, Murmur shows how tight you were: the average distance from the beat, whether you rush or drag, and which thumb drifts more. The first time you press Begin it offers a ten-second calibration for your phone. The screen stays awake while a pattern plays.
 
 **Tune** has the instrument choices for each thumb (drip, kalimba, glass, woodblock; fridge hum, pipe bass, frame drum, floor thump), the timing window, the ticks, the buzz and an ear-delay calibration.
 
